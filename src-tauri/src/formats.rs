@@ -264,12 +264,12 @@ pub(crate) fn decode_gif_transfer(bytes: &[u8]) -> io::Result<Vec<u8>> {
     let mut frames = Vec::new();
     let mut planes = Vec::new();
     let mut adjusted = 0;
+    let mut total = 0;
     while let Some(frame) = decoder.read_next_frame().map_err(|error| invalid(&error.to_string()))? {
         let index = frames.len();
         if index == 256 {
             return Err(invalid("GIF 导入最多 256 帧"));
         }
-        check_size(frame_bytes as u64 * (index as u64 + 1))?;
         let restore = (frame.dispose == gif::DisposalMethod::Previous).then(|| canvas.clone());
         let stride = usize::from(frame.width) * 4;
         if stride == 0 || frame.height == 0 {
@@ -288,11 +288,38 @@ pub(crate) fn decode_gif_transfer(bytes: &[u8]) -> io::Result<Vec<u8>> {
         let raw = if frame.delay == 0 { 100 } else { u32::from(frame.delay) * 10 };
         let duration = raw.clamp(20, 10_000);
         adjusted += usize::from(duration != raw);
-        frames.push(json!({"duration":duration,"cels":[null]}));
-        let mut pixels = canvas.clone();
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel.reverse();
+        // Transparent pixels outside a cel are implicit in the project model.
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (width, height, 0, 0);
+        for (y, row) in canvas.chunks_exact(width * 4).enumerate() {
+            let mut pixels = row.chunks_exact(4);
+            if let Some(first) = pixels.clone().position(|pixel| pixel[3] != 0) {
+                let last = pixels.rposition(|pixel| pixel[3] != 0).unwrap();
+                min_x = min_x.min(first);
+                max_x = max_x.max(last + 1);
+                min_y = min_y.min(y);
+                max_y = y + 1;
+            }
         }
+        if max_y == 0 {
+            (min_x, min_y, max_x, max_y) = (0, 0, 1, 1);
+        }
+        let cropped_width = max_x - min_x;
+        let cropped_height = max_y - min_y;
+        let byte_count = cropped_width * cropped_height * 4;
+        total += byte_count as u64;
+        check_size(total)?;
+        let mut pixels = Vec::with_capacity(byte_count);
+        for y in min_y..max_y {
+            let start = (y * width + min_x) * 4;
+            for pixel in canvas[start..start + cropped_width * 4].chunks_exact(4) {
+                pixels.extend_from_slice(&[pixel[3], pixel[2], pixel[1], pixel[0]]);
+            }
+        }
+        let mut metadata = json!({"duration":duration,"cels":[null]});
+        if cropped_width != width || cropped_height != height {
+            metadata["celProperties"] = json!({"1":{"x":min_x,"y":min_y,"width":cropped_width,"height":cropped_height,"opacity":100}});
+        }
+        frames.push(metadata);
         planes.push(crate::project::ReadPlane { path: format!("/frames/{index}/cels/0"), kind: "u32", bytes: pixels });
         if let Some(previous) = restore {
             canvas = previous;
@@ -794,13 +821,23 @@ mod tests {
         let document = &metadata["document"];
         assert_eq!(document["width"], expected["width"]);
         assert_eq!(document["height"], expected["height"]);
-        for (index, bytes) in packet[offset..].chunks_exact(4 * 4 * 4).enumerate() {
+        let mut data = &packet[offset..];
+        for (index, entry) in document["frames"].as_array().unwrap().iter().enumerate() {
             let frame = &expected["frames"][index];
-            assert_eq!(document["frames"][index]["duration"], frame["duration"]);
-            let pixels: Vec<_> = bytes.chunks_exact(4)
-                .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap())).collect();
+            let bounds = &entry["celProperties"]["1"];
+            let[x,y,w,h] = ["x","y","width","height"].map(|key| bounds[key].as_u64().map(|n| n as usize)
+                .unwrap_or(if key == "x" || key == "y" { 0 } else { 4 }));
+            assert_eq!(entry["duration"], frame["duration"]);
+            let mut pixels = [0u32; 16];
+            for row in y..y+h {
+                for col in x..x+w {
+                    pixels[row*4+col] = u32::from_le_bytes(data[..4].try_into().unwrap());
+                    data = &data[4..];
+                }
+            }
             assert_eq!(json!(pixels), frame["pixels"]);
         }
+        assert!(data.is_empty());
         assert_eq!(document["frames"].as_array().unwrap().len(), 4);
         assert!(decode_gif_transfer(&fixture[..fixture.len() - 1]).is_err());
     }

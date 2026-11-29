@@ -38,7 +38,7 @@ export async function decodeGif(bytes,name,decodeNative){
     if(!decodeNative)throw new Error('当前运行时不支持 GIF 动画解码');
     const {document,info}=await decodeNative(bytes);
     if(document.frames.length!==delays.length)throw new Error('GIF 帧信息与解码结果不一致');
-    return{doc:{...base,...document},adjusted:info.adjusted};
+    return{doc:{...base,...document,requiredFeatures:document.frames.some(frame=>frame.celProperties)?['cel-properties']:[]},adjusted:info.adjusted};
   }
   const decoder=new ImageDecoder({data:bytes,type:'image/gif',preferAnimation:true});
   try{
