@@ -161,6 +161,7 @@ export async function initializeDesktop(){
  bridge.open=(mode,deferProject=false)=>callOpened('open',[mode??null],deferProject);
  bridge.startupFiles=(deferProject=false)=>callOpened('startupFiles',[],deferProject);
  bridge.loadOpenedProject=file=>resolveOpened(file);
+ bridge.decodeGif=async bytes=>unpackProjectReadPacket(await invokeBackend('decode_gif_packed',bytes),{typed:true});
  bridge.onOpenFile=callback=>subscribe('open-file-data',callback);
  bridge.onDocumentRequest=callback=>subscribe('editor:request',async({requestId,operation,data})=>{
   async function resolve(value){

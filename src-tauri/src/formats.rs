@@ -247,6 +247,72 @@ fn default_loop() -> bool {
     true
 }
 
+pub(crate) fn decode_gif_transfer(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    check_size(bytes.len() as u64)?;
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    options.check_frame_consistency(true);
+    let mut decoder = options.read_info(Cursor::new(bytes)).map_err(|error| invalid(&error.to_string()))?;
+    let width = usize::from(decoder.width());
+    let height = usize::from(decoder.height());
+    let frame_bytes = width * height * 4;
+    if frame_bytes == 0 {
+        return Err(invalid("GIF 画布尺寸无效"));
+    }
+    check_size(frame_bytes as u64)?;
+    let mut canvas = vec![0u8; frame_bytes];
+    let mut frames = Vec::new();
+    let mut planes = Vec::new();
+    let mut adjusted = 0;
+    while let Some(frame) = decoder.read_next_frame().map_err(|error| invalid(&error.to_string()))? {
+        let index = frames.len();
+        if index == 256 {
+            return Err(invalid("GIF 导入最多 256 帧"));
+        }
+        check_size(frame_bytes as u64 * (index as u64 + 1))?;
+        let restore = (frame.dispose == gif::DisposalMethod::Previous).then(|| canvas.clone());
+        let stride = usize::from(frame.width) * 4;
+        if stride == 0 || frame.height == 0 {
+            return Err(invalid("GIF 子图像超出逻辑画布"));
+        }
+        let top = usize::from(frame.top);
+        let left = usize::from(frame.left);
+        for (y, row) in frame.buffer.chunks_exact(stride).enumerate() {
+            let start = ((top + y) * width + left) * 4;
+            for (src, dst) in row.chunks_exact(4).zip(canvas[start..start + stride].chunks_exact_mut(4)) {
+                if src[3] != 0 {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+        let raw = if frame.delay == 0 { 100 } else { u32::from(frame.delay) * 10 };
+        let duration = raw.clamp(20, 10_000);
+        adjusted += usize::from(duration != raw);
+        frames.push(json!({"duration":duration,"cels":[null]}));
+        let mut pixels = canvas.clone();
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.reverse();
+        }
+        planes.push(crate::project::ReadPlane { path: format!("/frames/{index}/cels/0"), kind: "u32", bytes: pixels });
+        if let Some(previous) = restore {
+            canvas = previous;
+        } else if frame.dispose == gif::DisposalMethod::Background {
+            for y in top..top + usize::from(frame.height) {
+                let start = (y * width + left) * 4;
+                canvas[start..start + stride].fill(0);
+            }
+        }
+    }
+    if frames.is_empty() {
+        return Err(invalid("GIF 缺少完整图像或结束标记"));
+    }
+    crate::project::raw_document_read_transfer(
+        json!({"format":"pixel-studio","width":width,"height":height,"frames":frames}),
+        planes,
+        json!({"adjusted":adjusted}),
+    )
+}
+
 struct GifEncoder<W: std::io::Write> {
     encoder: gif::Encoder<W>,
     width: u16,
@@ -716,6 +782,27 @@ mod tests {
         assert_eq!(second.delay, 2);
         assert_eq!(&second.buffer[..4], &[0, 255, 0, 255]);
         assert!(reader.read_next_frame().unwrap().is_none());
+    }
+
+    #[test]
+    fn gif_import_composes_partial_frames_and_disposal() {
+        let fixture = include_bytes!("../../tests/fixtures/gif-disposal.gif");
+        let expected: Value = serde_json::from_str(include_str!("../../tests/fixtures/gif-disposal.expected.json")).unwrap();
+        let packet = decode_gif_transfer(fixture).unwrap();
+        let offset = 12 + u32::from_le_bytes(packet[8..12].try_into().unwrap()) as usize;
+        let metadata: Value = serde_json::from_slice(&packet[12..offset]).unwrap();
+        let document = &metadata["document"];
+        assert_eq!(document["width"], expected["width"]);
+        assert_eq!(document["height"], expected["height"]);
+        for (index, bytes) in packet[offset..].chunks_exact(4 * 4 * 4).enumerate() {
+            let frame = &expected["frames"][index];
+            assert_eq!(document["frames"][index]["duration"], frame["duration"]);
+            let pixels: Vec<_> = bytes.chunks_exact(4)
+                .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap())).collect();
+            assert_eq!(json!(pixels), frame["pixels"]);
+        }
+        assert_eq!(document["frames"].as_array().unwrap().len(), 4);
+        assert!(decode_gif_transfer(&fixture[..fixture.len() - 1]).is_err());
     }
 
     #[test]

@@ -31,13 +31,19 @@ export function gifInfo(bytes){
   }
   if(!ended||!delays.length)throw new Error('GIF 缺少完整图像或结束标记');return{width,height,delays};
 }
-export async function decodeGif(bytes,name){
+export async function decodeGif(bytes,name,decodeNative){
   const {width,height,delays}=gifInfo(bytes);assertCapacity(width,height,1,delays.length);
-  if(typeof ImageDecoder==='undefined')throw new Error('当前运行时不支持 GIF 动画解码');
+  const base=createDocument(1,1,name.replace(/\.gif$/i,''));
+  if(typeof ImageDecoder==='undefined'){
+    if(!decodeNative)throw new Error('当前运行时不支持 GIF 动画解码');
+    const {document,info}=await decodeNative(bytes);
+    if(document.frames.length!==delays.length)throw new Error('GIF 帧信息与解码结果不一致');
+    return{doc:{...base,...document},adjusted:info.adjusted};
+  }
   const decoder=new ImageDecoder({data:bytes,type:'image/gif',preferAnimation:true});
   try{
     await decoder.completed;await decoder.tracks.ready;const track=decoder.tracks.selectedTrack,count=track.frameCount;if(count!==delays.length)throw new Error('GIF 帧信息与解码结果不一致');
-    const doc=createDocument(width,height,name.replace(/\.gif$/i,'')),canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d',{willReadFrequently:true});doc.frames=[];let adjusted=0;
+    const doc={...base,width,height,frames:[]},canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d',{willReadFrequently:true});let adjusted=0;
     for(let i=0;i<count;i++){
       const {image}=await decoder.decode({frameIndex:i,completeFramesOnly:true});
       try{const raw=delays[i],duration=Math.max(20,Math.min(10000,raw));if(raw!==duration)adjusted++;ctx.clearRect(0,0,width,height);ctx.drawImage(image,0,0);doc.frames.push({duration,cels:[rgbaPixels(ctx.getImageData(0,0,width,height).data)]});}finally{image.close();}

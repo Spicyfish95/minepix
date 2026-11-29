@@ -111,6 +111,14 @@ async fn save_project_packed(
 }
 
 #[tauri::command]
+async fn decode_gif_packed(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("GIF 解码需要原始字节".into());
+    };
+    formats::decode_gif_transfer(bytes).map(tauri::ipc::Response::new).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn read_project_packed(
     file_path: String,
     record: bool,
@@ -929,6 +937,7 @@ pub fn run() {
             document_transfer_get,
             capture_pixels,
             read_project_packed,
+            decode_gif_packed,
             save_project_packed,
             recovery_write,
             recovery_write_packed,

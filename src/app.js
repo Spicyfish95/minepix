@@ -1894,7 +1894,7 @@ async function importFile(file,newTab=false){
   if(file.type==='gif'){
     setBusy(true);stop();
     try{
-      const result=await decodeGif(Uint8Array.from(atob(file.data),c=>c.charCodeAt(0)),file.name);setBusy(false);
+      const result=await decodeGif(Uint8Array.from(atob(file.data),c=>c.charCodeAt(0)),file.name,window.desktop?.decodeGif);setBusy(false);
       const answer=await modal('导入 GIF',`<p>${result.doc.width} × ${result.doc.height} px，共 ${result.doc.frames.length} 帧。解码后的完整帧将成为单图层动画。</p><p>${result.adjusted} 帧的时长已归一到 20–10000 ms。GIF 循环信息不写入项目；可在时间轴选择循环或单次播放。</p>`);
       if(answer){replaceDocument(result.doc,false,null,crypto.randomUUID(),newTab);message(`已导入 GIF · ${result.doc.frames.length} 帧`);}
     }finally{setBusy(false);}return;
