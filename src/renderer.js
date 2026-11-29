@@ -1,5 +1,5 @@
 import {composite} from './model.js';
-import {compositeInto as compositeRegion} from './compositor.js';
+import {compositeInto as compositeRegion,indexedColors} from './compositor.js';
 
 export {compositeRegion};
 
@@ -40,22 +40,23 @@ export class FrameCache{
   return surface;
  }
  #access(doc,index,playback){
-  const signature=doc.width+':'+doc.height+':'+doc.layers.map(layer=>[layer.visible,layer.opacity,layer.blendMode,layer.type,layer.parentId,layer.passThrough,layer.reference?.x,layer.reference?.y,layer.reference?.scale,layer.reference?.width,layer.reference?.height,layer.clearColor].join(',')).join(';');
+  const signature=[doc.width,doc.height,doc.colorMode,doc.transparentIndex].join(':')+':'+doc.layers.map(layer=>[layer.visible,layer.opacity,layer.blendMode,layer.type,layer.parentId,layer.passThrough,layer.reference?.x,layer.reference?.y,layer.reference?.scale,layer.reference?.width,layer.reference?.height,layer.clearColor].join(',')).join(';');
   if(this.document!==doc||this.signature!==signature){this.clear();this.document=doc;this.signature=signature;}
-  const frame=doc.frames[index],properties=JSON.stringify([frame.celProperties,doc.palette,doc.transparentIndex]);
+  const frame=doc.frames[index],properties=JSON.stringify(frame.celProperties);
+  const palette=doc.colorMode==='indexed'?indexedColors(doc.palette):null;
   const pixels=l=>doc.colorMode==='indexed'&&frame.indices?.[l]||frame.cels[l];
   let entry=this.entries.get(index);
-  if(entry&&(entry.properties!==properties||entry.refs.some((cel,l)=>cel!==pixels(l))))entry=null;
+  if(entry&&(entry.properties!==properties||entry.palette!==palette||entry.refs.some((cel,l)=>cel!==pixels(l))))entry=null;
   if(!entry){
-   const rgba=composite(doc,index,this.options);
-   entry={properties,rgba,byteLength:rgba.byteLength,refs:Array.from({length:frame.cels.length},(_,l)=>pixels(l)),revision:1,updated:null};
+   const rgba=composite(doc,index,{...this.options,indexedPalette:palette});
+   entry={properties,palette,rgba,byteLength:rgba.byteLength,refs:Array.from({length:frame.cels.length},(_,l)=>pixels(l)),revision:1,updated:null};
    this.stats.full++;
   }else if(!entry.rgba&&(!playback||entry.dirty)){
-   entry.rgba=composite(doc,index,this.options);
+   entry.rgba=composite(doc,index,{...this.options,indexedPalette:palette});
    if(entry.dirty){entry.dirty=null;entry.updated=null;entry.revision++;}
    this.stats.full++;
   }else if(entry.dirty){
-   entry.updated=compositeRegion(doc,index,entry.dirty,entry.rgba,this.options);
+   entry.updated=compositeRegion(doc,index,entry.dirty,entry.rgba,{...this.options,indexedPalette:palette});
    entry.dirty=null;entry.revision++;this.stats.partial++;
   }else{
    this.stats.hits++;

@@ -9,6 +9,9 @@ export function createPlayback(doc,indices,direction,loop,start,now){
   let position=loop?Math.max(0,sequence.indexOf(start)):0,deadline=now+durations[position],finished=false;
   return{
     get frame(){return sequence[position];},get nextAt(){return deadline;},get finished(){return finished;},
+    presented(time){
+      if(!finished&&time>=deadline)deadline=time+durations[position];
+    },
     advance(time){
       if(loop&&time-deadline>=cycle)deadline+=Math.floor((time-deadline)/cycle)*cycle;
       while(!finished&&time>=deadline){

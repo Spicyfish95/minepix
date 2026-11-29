@@ -111,7 +111,7 @@ let frameSelection=new Set([0]),frameAnchor=0,timelineDrag=null,playback=null;
 let previewPlaying=false,previewPlayback=null,previewTimer=null,previewPlayFrame=0,previewZoom=0,previewPan={x:0,y:0},previewPanelSize={w:0,h:0},previewDrag=null;
 let celRange=null,celAnchor={frame:0,layer:0},celGesture=null,celClipboard=null;
 let onionSettings={...DEFAULT_ONION_SETTINGS},onionSession=null,onionCacheKey='';
-const onionCache=new Map();
+const onionCache=new ReferenceCanvasCache();
 let penPreferences=loadPen(localStorage);
 const frameCache=new FrameCache(),referenceCache=new FrameCache(32*1024*1024,{includeReference:true});
 const invalidateFrame=(index,rect)=>{frameCache.invalidate(index,rect);referenceCache.invalidate(index,rect);};let filledCache=new WeakMap(),thumbCache=new WeakMap(),layerDomKey='',timelineDomKey='',timelineSelectionKey='',paletteDomKey='';let timelineDirtyCells=new Set(),timelineDocument=null,timelineCells=new Map(),celOccupancy=new CelOccupancy();
@@ -902,7 +902,15 @@ function frameSurface(entry){
   }
   return entry.canvas;
 }
+let renderPaletteReference=null;
+function freezeRenderPalette(){
+  const palette=doc.colorMode==='indexed'?doc.palette:null;
+  if(palette===renderPaletteReference)return;
+  if(palette&&!Object.isFrozen(palette))Object.freeze(palette);
+  renderPaletteReference=palette;
+}
 function frameCanvas(index,includeReference=false,playback=false){
+  freezeRenderPalette();
   const hasReferences=doc.layers.some(isReference);
   frameCache.budget=(hasReferences?32:64)*1024*1024;
   const cache=includeReference&&hasReferences?referenceCache:frameCache;
@@ -913,6 +921,7 @@ function place(){applyCanvasBackground(wrap,doc.canvasBackground||DEFAULT_CANVAS
 function fit(){const r=viewport.getBoundingClientRect();zoom=Math.max(.25,Math.min(24,Math.floor(Math.min((r.width-90)/doc.width,(r.height-65)/doc.height)*4)/4));pan={x:Math.round((r.width-doc.width*zoom)/2),y:Math.round((r.height-doc.height*zoom)/2)};place();draw();}
 function scale(factor,anchor=null){const old=zoom;zoom=Math.max(.25,Math.min(48,zoom*factor));const r=viewport.getBoundingClientRect();const p=anchor||{x:r.width/2,y:r.height/2};pan={x:p.x-(p.x-pan.x)*zoom/old,y:p.y-(p.y-pan.y)*zoom/old};place();drawOverlay();}
 function draw(){
+  freezeRenderPalette();
   if(canvas.width!==doc.width||canvas.height!==doc.height){canvas.width=doc.width;canvas.height=doc.height;}
   ctx.clearRect(0,0,doc.width,doc.height);
   if(onionSettings.position==='behind')drawOnionSkin();
@@ -921,15 +930,17 @@ function draw(){
   updateOnionIndicator();drawOverlay();drawPreview();
 }
 function drawOnionSkin(){
-  if(!$('onion').checked||playing)return;
+  if(!$('onion').checked){onionCache.clear();return;}
+  if(playing)return;
   const key=JSON.stringify([onionSettings.mode,onionSettings.previousColor,onionSettings.nextColor,onionSettings.layers,onionSettings.layers==='current'?li:-1]);
   if(onionCacheKey!==key){onionCache.clear();onionCacheKey=key;}
   const range=onionSettings.limitRange?scopeFrames(doc,$('play-range').value,frameSelection):null;
   ctx.save();
   for(const source of onionSources(doc.frames.length,fi,onionSettings,range)){
     const cacheKey=source.index+':'+(onionSettings.mode==='original'?'original':source.side);
-    if(!onionCache.has(cacheKey))onionCache.set(cacheKey,imageCanvas(onionPixels(doc,source.index,li,onionSettings,source.side)));
-    ctx.globalAlpha=source.alpha;ctx.drawImage(onionCache.get(cacheKey),0,0);
+    let entry=onionCache.get(cacheKey);
+    if(!entry){entry={canvas:imageCanvas(onionPixels(doc,source.index,li,onionSettings,source.side))};onionCache.set(cacheKey,entry);}
+    ctx.globalAlpha=source.alpha;ctx.drawImage(entry.canvas,0,0);
   }
   ctx.restore();
 }
@@ -1128,7 +1139,7 @@ function fitPreview(){const r=previewArea.getBoundingClientRect();previewZoom=Ma
 function zoomPreview(factor,anchor){const old=previewZoom;previewZoom=Math.max(.05,Math.min(64,previewZoom*factor));previewPan={x:anchor.x-(anchor.x-previewPan.x)*previewZoom/old,y:anchor.y-(anchor.y-previewPan.y)*previewZoom/old};drawPreview();}
 function drawPreview(){const c=$('preview'),pc=c.getContext('2d'),r=previewArea.getBoundingClientRect();if(!previewZoom||r.width!==previewPanelSize.w||r.height!==previewPanelSize.h||c.width!==doc.width||c.height!==doc.height){previewZoom=Math.max(.05,Math.min(32,Math.min((r.width-16)/doc.width,(r.height-16)/doc.height)));previewPan={x:(r.width-doc.width*previewZoom)/2,y:(r.height-doc.height*previewZoom)/2};previewPanelSize={w:r.width,h:r.height};}const index=previewPlaying?previewPlayFrame:fi;if(c.width!==doc.width||c.height!==doc.height){c.width=doc.width;c.height=doc.height;}Object.assign(c.style,{width:doc.width*previewZoom+'px',height:doc.height*previewZoom+'px',left:previewPan.x+'px',top:previewPan.y+'px'});pc.clearRect(0,0,c.width,c.height);pc.drawImage(frameCanvas(index,false,playing||previewPlaying&&index!==fi),0,0);$('preview-frame').textContent=`${index+1} / ${doc.frames.length}`;$('preview-time').textContent=`${doc.frames[index].duration} ms`;$('preview-play').hidden=doc.frames.length<2;if(previewPlaying&&doc.frames.length<2)stopPreview();}
 $('preview-fit').onclick=fitPreview;
-$('preview-play').onclick=()=>{if(previewPlaying){stopPreview();return;}const scope=$('play-range').value,tag=doc.tags.find(item=>item.id===scope),direction=$('play-direction').value;previewPlayback=createPlayback(doc,scopeFrames(doc,scope,frameSelection),direction==='tag'?tag?.direction||'forward':direction,!$('play-once').checked,fi,performance.now());previewPlaying=true;setButtonIcon($('preview-play'),'pause','暂停预览');const tick=()=>{previewPlayFrame=previewPlayback.advance(performance.now());drawPreview();if(previewPlayback.finished){stopPreview();return;}previewTimer=setTimeout(tick,Math.max(1,previewPlayback.nextAt-performance.now()));};tick();};
+$('preview-play').onclick=()=>{if(previewPlaying){stopPreview();return;}const scope=$('play-range').value,tag=doc.tags.find(item=>item.id===scope),direction=$('play-direction').value;previewPlayback=createPlayback(doc,scopeFrames(doc,scope,frameSelection),direction==='tag'?tag?.direction||'forward':direction,!$('play-once').checked,fi,performance.now());previewPlaying=true;setButtonIcon($('preview-play'),'pause','暂停预览');const tick=()=>{previewPlayFrame=previewPlayback.advance(performance.now());drawPreview();if(!previewPlayback)return;if(previewPlayback.finished){stopPreview();return;}previewPlayback.presented(performance.now());previewTimer=setTimeout(tick,Math.max(1,previewPlayback.nextAt-performance.now()));};tick();};
 previewArea.addEventListener('wheel',event=>{event.preventDefault();const r=previewArea.getBoundingClientRect();zoomPreview(event.deltaY<0?1.25:.8,{x:event.clientX-r.left,y:event.clientY-r.top});},{passive:false});
 previewArea.addEventListener('pointerdown',event=>{if(event.target.closest('button')||event.button!==0&&event.button!==1)return;event.preventDefault();previewDrag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,pan:{...previewPan}};previewArea.setPointerCapture(event.pointerId);});
 previewArea.addEventListener('pointermove',event=>{if(previewDrag?.pointerId!==event.pointerId)return;previewPan={x:previewDrag.pan.x+event.clientX-previewDrag.x,y:previewDrag.pan.y+event.clientY-previewDrag.y};drawPreview();});
@@ -1268,7 +1279,7 @@ function play(){
   const tick=()=>{
     previewFrame=playback.advance(performance.now());
     if(playback.finished){fi=previewFrame;frameSelection=new Set([fi]);frameAnchor=fi;stop();render();message('单次播放结束');return;}
-    draw();highlightTimeline();playTimer=setTimeout(tick,Math.max(1,playback.nextAt-performance.now()));
+    draw();highlightTimeline();playback.presented(performance.now());playTimer=setTimeout(tick,Math.max(1,playback.nextAt-performance.now()));
   };tick();
 }
 

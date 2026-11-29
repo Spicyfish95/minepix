@@ -9,10 +9,23 @@ function setSat(c,s){const order=[0,1,2].sort((a,b)=>c[a]-c[b]),[lo,mid,hi]=orde
 const hardLight=(b,s)=>s<=.5?2*b*s:1-2*(1-b)*(1-s);
 function channel(b,s,mode){switch(mode){case 'multiply':return b*s;case 'screen':return b+s-b*s;case 'overlay':return hardLight(s,b);case 'darken':return Math.min(b,s);case 'lighten':return Math.max(b,s);case 'color-dodge':return b===0?0:s===1?1:Math.min(1,b/(1-s));case 'color-burn':return b===1?1:s===0?0:1-Math.min(1,(1-b)/s);case 'hard-light':return hardLight(b,s);case 'soft-light':return s<=.5?b-(1-2*s)*b*(1-b):b+(2*s-1)*((b<=.25?((16*b-12)*b+4)*b:Math.sqrt(b))-b);case 'difference':return Math.abs(b-s);case 'exclusion':return b+s-2*b*s;case 'addition':return Math.min(1,b+s);case 'subtract':return Math.max(0,b-s);case 'divide':return b===0?0:s===0?1:Math.min(1,b/s);default:return s;}}
 export function blendColor(b,s,mode){switch(mode){case 'hue':return setLum(setSat(s,sat(b)),lum(b));case 'saturation':return setLum(setSat(b,sat(s)),lum(b));case 'color':return setLum(s,lum(b));case 'luminosity':return setLum(b,lum(s));default:return b.map((v,i)=>channel(v,s[i],mode));}}
+const indexedPalettes=new WeakMap();
+export function indexedColors(palette){
+ const cached=indexedPalettes.get(palette);
+ if(cached?.frozen)return cached.pixels;
+ const frozen=Object.isFrozen(palette);
+ if(cached&&cached.colors.length===palette.length&&cached.colors.every((color,index)=>color===palette[index])){
+  if(frozen&&!cached.frozen){cached.frozen=true;cached.colors=palette;}
+  return cached.pixels;
+ }
+ const pixels=palette.map(color=>parseInt(color.slice(1).padEnd(8,'f'),16)>>>0);
+ indexedPalettes.set(palette,{frozen,colors:frozen?palette:palette.slice(),pixels});
+ return pixels;
+}
+
 // Aseprite new-blender blends normal and mode results in two alpha-weighted stages.
 // The combined mode weight is da + da * sa * (1 - da), not the W3C backdrop weight alone.
-export function compositeInto(doc,index,rect,target,{includeReference=false,targetX=0,targetY=0,targetWidth=doc.width}={}){
- const indexedPalette=doc.colorMode==='indexed'?doc.palette.map(color=>parseInt(color.slice(1).padEnd(8,'f'),16)>>>0):null;
+export function compositeInto(doc,index,rect,target,{includeReference=false,targetX=0,targetY=0,targetWidth=doc.width,indexedPalette=doc.colorMode==='indexed'?indexedColors(doc.palette):null}={}){
  const x0=Math.max(0,Math.floor(rect.x)),y0=Math.max(0,Math.floor(rect.y)),x1=Math.min(doc.width,Math.ceil(rect.x+rect.w)),y1=Math.min(doc.height,Math.ceil(rect.y+rect.h));
  if(x1<=x0||y1<=y0)return{x:x0,y:y0,w:0,h:0};
  const regionWidth=x1-x0,regionHeight=y1-y0;
@@ -36,6 +49,7 @@ export function compositeInto(doc,index,rect,target,{includeReference=false,targ
     paint(children.get(layer.id)||[],groupBuffer,regionWidth,x0,y0);
    }else pixels=reference?null:indexed||doc.frames[index].cels[l];
    const property=celProperty(doc,index,l),bg=isBackground(layer),opacity=layer.opacity/100*property.opacity/100,mode=layer.blendMode||'normal';
+   const nonseparable=['hue','saturation','color','luminosity'].includes(mode);
    const bounded=!groupBuffer&&!reference&&!bg,left=bounded?Math.max(x0,Math.ceil(property.x)):x0,top=bounded?Math.max(y0,Math.ceil(property.y)):y0,right=bounded?Math.min(x1,Math.ceil(property.x+property.width)):x1,bottom=bounded?Math.min(y1,Math.ceil(property.y+property.height)):y1;
    for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
     let source;
@@ -59,10 +73,17 @@ export function compositeInto(doc,index,rect,target,{includeReference=false,targ
      output[j]=((pixel>>>24)*sa+output[j]*da*(1-sa))/oa;
      output[j+1]=(((pixel>>>16)&255)*sa+output[j+1]*da*(1-sa))/oa;
      output[j+2]=(((pixel>>>8)&255)*sa+output[j+2]*da*(1-sa))/oa;
-    }else{
+    }else if(nonseparable){
      const source=[pixel>>>24,pixel>>>16&255,pixel>>>8&255];
      const b=[output[j]/255,output[j+1]/255,output[j+2]/255],s=source.map(v=>v/255),mixed=blendColor(b,s,mode),weight=da+da*sa*(1-da);
      for(let c=0;c<3;c++)output[j+c]=255*(sa*((1-weight)*s[c]+weight*mixed[c])+(1-sa)*da*b[c])/oa;
+    }else{
+     const weight=da+da*sa*(1-da);
+     for(let c=0;c<3;c++){
+      const s=(pixel>>>(24-c*8)&255)/255,b=output[j+c]/255;
+      const mixed=channel(b,s,mode);
+      output[j+c]=255*(sa*((1-weight)*s+weight*mixed)+(1-sa)*da*b)/oa;
+     }
     }
     output[j+3]=oa*255;
    }

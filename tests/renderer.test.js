@@ -119,3 +119,20 @@ test('bounded cropped compositing equals an independent canvas bake across modes
 test('background outside its source still paints the clear color',()=>{
  const doc=createDocument(4,3);doc.layers[0].type='background';doc.layers[0].clearColor=0x123456ff;doc.frames[0].cels[0]=Uint32Array.of(0xff0000ff);setCelProperty(doc,0,0,{x:1,y:1,width:1,height:1});const pixels=composite(doc,0);assert.deepEqual([...pixels.slice(0,4)],[18,52,86,255]);assert.deepEqual([...pixels.slice(20,24)],[255,0,0,255]);
 });
+
+test('indexed frame cache reacts to mutable and replacement palettes and reuses frozen colors',()=>{
+ const doc=createDocument(2,1),cache=new FrameCache();
+ doc.colorMode='indexed';doc.transparentIndex=0;
+ doc.palette=['#00000000','#123456ff'];doc.frames[0].indices=[Uint16Array.of(1,0)];
+ const first=cache.get(doc,0),palette=first.palette;
+ assert.equal(cache.get(doc,0).palette,palette);
+ doc.palette[1]='#ff0000ff';
+ const second=cache.get(doc,0);
+ assert.notEqual(second.palette,palette);
+ assert.deepEqual([...second.rgba],[255,0,0,255,0,0,0,0]);
+ Object.freeze(doc.palette);
+ cache.invalidate(0,{x:0,y:0,w:1,h:1});
+ assert.equal(cache.get(doc,0).palette,second.palette);
+ doc.palette=Object.freeze(['#00000000','#00ff00ff']);
+ assert.deepEqual([...cache.get(doc,0).rgba],[0,255,0,255,0,0,0,0]);
+});

@@ -57,3 +57,14 @@ test('playback uses absolute deadlines, skips delayed cycles and ends once at th
   const once=createPlayback(doc,[0,1,2],'reverse',false,0,100);assert.equal(once.frame,2);assert.equal(once.advance(200),0);once.advance(220);assert.equal(once.finished,true);assert.equal(once.frame,0);
   const pingpong=createPlayback(doc,[0,1,2],'pingpong',false,0,0);pingpong.advance(180);assert.equal(pingpong.finished,true);assert.equal(pingpong.frame,0);
 });
+
+test('late composition grants the displayed frame a full interval without skipping the next frame',()=>{
+ const doc={frames:[{duration:100},{duration:100},{duration:100}]};
+ const playback=createPlayback(doc,[0,1,2],'forward',true,0,0);
+ playback.presented(140);
+ assert.equal(playback.nextAt,240);
+ assert.equal(playback.advance(239),0);
+ assert.equal(playback.advance(240),1);
+ playback.presented(250);
+ assert.equal(playback.nextAt,340);
+});
