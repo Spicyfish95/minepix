@@ -14,18 +14,16 @@ fn invalid(message: &str) -> io::Error {
 }
 
 pub fn safe_base(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .take(100)
-        .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let name = name.trim_end_matches(['.', ' ']);
+    let mut base = String::new();
+    for character in name.chars().take(100) {
+        let character = if character.is_control() || "<>:\"/\\|?*".contains(character) { '_' } else { character };
+        // Reserve room for paired metadata suffixes and numbered output directories.
+        if base.len() + character.len_utf8() > 224 {
+            break;
+        }
+        base.push(character);
+    }
+    let name = base.trim_end_matches(['.', ' ']);
     if name.is_empty() {
         "animation".into()
     } else {
@@ -928,6 +926,18 @@ pub fn export_sheet_metadata_bytes(image:&Path,target:&Path,options:&Value,png:O
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn generated_names_fit_byte_limit_with_long_suffixes() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = ExportDestination::parse(Some(&json!({"directory":root.path()}))).unwrap();
+        let name = "画".repeat(90);
+        let target = export_target(destination.as_ref(), &name, "gif").unwrap().unwrap();
+        assert_eq!(target.file_name().unwrap(), format!("{}.gif", "画".repeat(74)).as_str());
+        write_atomic(&target, b"output").unwrap();
+        assert!(format!("{}-sheet.animations.json", safe_base(&"🎨".repeat(90))).len() <= 255);
+        assert_eq!(safe_base("a<:b. "), "a__b");
+    }
+
     #[test]
     fn dimensions_are_not_limited_by_total_pixels() {
         let mut bytes = png();

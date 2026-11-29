@@ -1,5 +1,16 @@
 import {playbackSequence} from '../playback.js';
 const frameName=index=>'frame-'+String(index).padStart(4,'0');
+export function safeExportBase(value){
+ let base='',length=0,count=0;
+ const encoder=new TextEncoder();
+ for(const character of String(value||'')){
+  const safe=/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/.test(character)?'_':character;
+  length+=encoder.encode(safe).length;
+  if(++count>100||length>224)break;
+  base+=safe;
+ }
+ return base.replace(/[. ]+$/g,'')||'animation';
+}
 export function engineAnimations(metadata){
  const groups=[{name:'all',from:0,to:metadata.frames.length-1,direction:'forward'},...(metadata.tags||[])],used=new Set();
  return groups.map(group=>{const base=group.name||'animation';let name=base,suffix=2;while(used.has(name))name=base+'-'+suffix++;used.add(name);const indices=playbackSequence(Array.from({length:group.to-group.from+1},(_,i)=>group.from+i),group.direction);return{name,indices};});

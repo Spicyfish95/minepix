@@ -153,8 +153,8 @@ export async function initializeDesktop(){
  bridge.save=(...args)=>exports.save(...args);
  bridge.exportSheetMetadata=options=>exports.sheet(options,true);
  bridge.exportSheet=async options=>{
-  const {engineFiles}=await import('./formats/engine-export.js');
-  const name=String(options.name||'animation').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').slice(0,100)||'animation',base=name+'-sheet';
+  const {engineFiles,safeExportBase}=await import('./formats/engine-export.js');
+  const base=safeExportBase(options.name)+'-sheet';
   return exports.sheet({...options,engineFiles:engineFiles({...options.metadata,image:base+'.png'},base,options.engineFormat||'native')});
  };
  for(const [method,event]of Object.entries({onFileLoading:'file:loading',onScreenColorRequest:'capture:request-color',onCapture:'capture:complete',onCommand:'command',onEditorError:'editor:error',onUpdateState:'update:state',onNotificationAction:'notification:action',onWindowMenu:'menu-changed'}))bridge[method]=callback=>subscribe(event,callback);

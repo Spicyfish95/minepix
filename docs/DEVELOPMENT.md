@@ -1,5 +1,9 @@
 # 开发与验证
 
+## 长作品名导出
+
+定向验证 GIF 默认路径和配对图集的名称。Wayland 和 XWayland 从 90 个汉字的作品名生成 226 字节的 GIF 文件名，输出均可解码，尺寸、帧数和时长正确。Rust formats 17 项通过，Node 名称用例覆盖中文和四字节字符。
+
 ## Linux 覆盖写入权限
 
 定向验证 Linux 原子覆盖与快捷导出共用的权限复制。嵌入生产前端的程序在 Wayland 和 XWayland 覆盖 PNG 后，`getfacl` 输出逐行一致，保留命名用户权限、掩码和组权限。Rust storage 6 项通过。
