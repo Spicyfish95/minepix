@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 
 pub const RELEASES: &str = "https://github.com/Spicyfish95/minepix/releases/tag/tauri-latest";
 const RESTART_TAIL: &str = "--minepix-updated";
+const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn nsis_restart_tail(arguments: &[String]) -> Option<&'static str> {
     // NSIS GetOptions removes matching quotes around the entire /ARGS value.
@@ -248,6 +249,9 @@ impl Updates {
         self.publish(app,json!({"status":"error","notice":null,"error":{"operation":operation,"message":error.to_string()}}))
     }
     pub async fn check<R: tauri::Runtime>(&self, app: &AppHandle<R>) -> Value {
+        self.check_with_timeout(app, CHECK_TIMEOUT).await
+    }
+    async fn check_with_timeout<R: tauri::Runtime>(&self, app: &AppHandle<R>, timeout: Duration) -> Value {
         let Ok(_operation) = self.operation.try_lock() else {
             return self.state();
         };
@@ -262,7 +266,11 @@ impl Updates {
             Ok(updater) => updater,
             Err(error) => return self.fail(app, "check", error),
         };
-        match updater.check().await {
+        let result = match tokio::time::timeout(timeout, updater.check()).await {
+            Ok(result) => result,
+            Err(_) => return self.fail(app, "check", "检查更新超时，请检查网络连接后重试"),
+        };
+        match result {
             Ok(Some(update)) => {
                 let version = update.version.clone();
                 let notes = update.body.clone().unwrap_or_default();
@@ -502,6 +510,46 @@ mod tests {
             .plugin(tauri_plugin_updater::Builder::new().build())
             .build(context)
             .unwrap()
+    }
+
+    #[test]
+    fn stalled_manifest_reports_check_timeout_and_can_retry() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/manifest", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let accept_request = || {
+                use std::io::{BufRead, BufReader};
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                stream
+            };
+            let mut stalled = accept_request();
+            stalled.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n{").unwrap();
+            let mut retry = accept_request();
+            retry.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let app = mock_updater_app(&endpoint);
+        let root = tempfile::tempdir().unwrap();
+        let updates = Updates::new(root.path().into(), "0.1.0").unwrap();
+        tauri::async_runtime::block_on(async {
+            let state = updates.check_with_timeout(app.handle(), Duration::from_secs(1)).await;
+            assert_eq!(state["status"], "error");
+            assert_eq!(state["error"]["operation"], "check");
+            assert!(state["error"]["message"].as_str().unwrap().contains("超时"), "{state}");
+            let state = updates.check_with_timeout(app.handle(), Duration::from_secs(5)).await;
+            assert_eq!(state["status"], "current");
+            assert_eq!(state["error"], Value::Null);
+        });
+        server.join().unwrap();
     }
 
     #[test]
