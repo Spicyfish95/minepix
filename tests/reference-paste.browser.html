@@ -28,6 +28,27 @@ try{
  installReferencePaste({onUI:(type,listener,options)=>{childDoc.addEventListener(type,listener,options);listeners.push([type,listener,options]);},panel:()=>panel,readImages:async()=>[{name:'截图.png'}],importImages:async value=>imports.push(value),onError:value=>{error=value;}});
  canvas.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));key(childDoc.body);await settle();
  check('独立参考窗口导入剪贴板截图',imports.length===3&&imports[2][0].name==='截图.png'&&!error);
+ for(const [type,listener,options] of listeners)childDoc.removeEventListener(type,listener,options);
+ let completeNative;
+ const imported=new Promise(resolve=>{completeNative=resolve;});
+ installReferencePaste({
+  onUI:(type,listener,options)=>childDoc.addEventListener(type,listener,options),panel:()=>panel,
+  nativePaste:true,readImages:()=>{throw new Error('unexpected clipboard read');},captureTarget:()=>target,
+  importImages:async(images,owner)=>completeNative({images,owner}),onError:completeNative
+ });
+ canvas.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+ let appShortcut=false;childDoc.addEventListener('keydown',()=>{appShortcut=true;});
+ check('原生图片粘贴保留浏览器默认行为并阻止应用快捷键',!key(childDoc.body).defaultPrevented&&!appShortcut);
+ const data=new DataTransfer();
+ data.items.add(new File([Uint8Array.of(1,2,3)],'copied.png',{type:'image/png'}));
+ const paste=target=>{
+  const event=new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true});
+  target.dispatchEvent(event);return event.defaultPrevented;
+ };
+ check('原生路径保留文本框粘贴',!paste(panel.querySelector('input')));
+ check('原生路径接收图片文件',paste(childDoc.body));target='c';
+ const result=await imported;
+ check('原生图片数据和发起文档保持',result.images?.[0].data==='AQID'&&result.images[0].sourcePath===null&&result.owner==='b');
  document.getElementById('result').textContent=JSON.stringify({ok:true,results});
 }catch(error){document.getElementById('result').textContent=JSON.stringify({ok:false,results,error:error.stack});}
 </script>

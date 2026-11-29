@@ -2939,6 +2939,7 @@ initI18n();initContextUI();renderPaletteLibrary();syncRemapButton();colorAdjustm
 if(window.desktop){
  installReferencePaste({
   onUI,panel:boardPanel,readImages:()=>window.desktop.clipboardImages(),captureTarget:referenceImportTarget,
+  nativePaste:window.desktop.nativeReferencePaste,
   blocked:()=>busy||!!gesture||!!shapeSession||!!celGesture||$('modal').open,
   importImages:importBoardImages,
   onError:error=>showError('参考图片粘贴失败：'+error.message)

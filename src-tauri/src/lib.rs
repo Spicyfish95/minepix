@@ -268,6 +268,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             "autoUpdate": state.updates.automatic(), "license": "MIT", "repository": diagnostics::REPOSITORY,
             "inputAudit": diagnostics::input_audit_enabled(),
             "screenCaptureSupported": cfg!(windows),
+            "nativeReferencePaste": cfg!(target_os = "linux"),
             "backend": "tauri-rust"
         })),
         "openRepository" => {
