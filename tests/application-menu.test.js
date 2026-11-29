@@ -28,6 +28,8 @@ test('选区菜单包含颜色范围和边界扩展收缩命令',()=>{
 test('help menu provides guide, updates and about',()=>{
  const help=applicationMenu(()=>{}).find(item=>item.label==='帮助');
  assert.deepEqual(help.submenu.map(item=>item.id),['help-guide','check-updates','about']);
+ const aurHelp=applicationMenu(()=>{},{aurPackage:true}).find(item=>item.label==='帮助');
+ assert.deepEqual(aurHelp.submenu.map(item=>item.id),['help-guide','about']);
 });
 
 

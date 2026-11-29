@@ -80,14 +80,6 @@ function decodeWire(value){
  }
  return value;
 }
-const menu=applicationMenu(command=>dispatch('command',command),{development:import.meta.env.DEV});
-const menuItems=new Map();
-const visit=items=>{for(const item of items){if(item.id)menuItems.set(item.id,{item,base:item.label,keys:'',label:''});if(item.submenu)visit(item.submenu);}};
-visit(menu);
-function updateMenu(values,field){
- for(const [id,value]of Object.entries(values)){const entry=menuItems.get(id);if(!entry)continue;if(field==='keys'||field==='label'){entry[field]=value;entry.item.label=(entry.label||entry.base)+(entry.keys?' ('+entry.keys+')':'');}else entry.item[field]=value;}
- dispatch('menu-changed');
-}
 function windowBridge(target){
  const bridge={};
  bridge.windowState=async()=>({maximized:await target.isMaximized(),alwaysOnTop:await target.isAlwaysOnTop()});
@@ -113,6 +105,15 @@ async function readBrowserClipboardImages(){
 
 export async function initializeDesktop(){
  const bridge={testing:false,secondary:current.label!=='main'},projectSaveClient=createProjectSaveClient();
+ const {inputAudit,screenCaptureSupported,nativeReferencePaste,nativeClipboardText,aurPackage}=await call('appInfo');
+ const menu=applicationMenu(command=>dispatch('command',command),{development:import.meta.env.DEV,aurPackage});
+ const menuItems=new Map();
+ const visit=items=>{for(const item of items){if(item.id)menuItems.set(item.id,{item,base:item.label,keys:'',label:''});if(item.submenu)visit(item.submenu);}};
+ visit(menu);
+ function updateMenu(values,field){
+  for(const [id,value]of Object.entries(values)){const entry=menuItems.get(id);if(!entry)continue;if(field==='keys'||field==='label'){entry[field]=value;entry.item.label=(entry.label||entry.base)+(entry.keys?' ('+entry.keys+')':'');}else entry.item[field]=value;}
+  dispatch('menu-changed');
+ }
  const exports=createExportClient({invoke:bytes=>invokeBackend('export_packed',bytes),packProject:(...args)=>projectSaveClient.pack(...args)});
  const methods=['cancelScreenColor','readReference','saveReference','captureScreen','clipboardImages','openRepository','appInfo','editorInfo','editorReady','detachDocument','moveDocument','recordInputAudit','testNotification','recentFiles','recentThumbs','removeRecent','clearRecent','openRecent','startupFiles','openKeymap','openPalette','open','exportAseprite','pickExportDirectory','exportSheetMetadata','exportSheet','exportAnimation','save','saveProject','activateDocument','setDirty','checkUpdates','installUpdate','downloadUpdate','cancelUpdate','updateState','openUpdateRelease','setAutoUpdate','setLocale'];
  for(const method of methods)bridge[method]=(...args)=>call(method,...args);
@@ -222,8 +223,7 @@ export async function initializeDesktop(){
  document.addEventListener('pointerdown',event=>{
   if(event.button===0&&event.target.closest('.window-drag-space,.window-caption'))void current.startDragging();
  });
- const {inputAudit,screenCaptureSupported,nativeReferencePaste,nativeClipboardText}=await bridge.appInfo();
  if(nativeClipboardText)bridge.readClipboardText=()=>call('readClipboardText');
- Object.assign(bridge,{inputAudit,screenCaptureSupported,nativeReferencePaste});
+ Object.assign(bridge,{inputAudit,screenCaptureSupported,nativeReferencePaste,aurPackage});
  window.desktop=bridge;
 }

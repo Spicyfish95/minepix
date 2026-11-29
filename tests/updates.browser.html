@@ -13,19 +13,19 @@ const timers=[],originalTimeout=window.setTimeout;
 window.setTimeout=(callback,delay,...args)=>delay===3000?timers.push(callback):originalTimeout(callback,delay,...args);
 function fixture({automatic=true,status='idle',secondary=false,packaged=true}={}){
  document.querySelectorAll('#update-panel,#update-status,#about-fixture').forEach(element=>element.remove());timers.length=0;
- let state={status,current:'2.0.1',version:status==='downloaded'?'2.0.2':null},listener;
- const calls={check:0,download:0,install:0,settings:[]};
+ let state={status,current:'2.0.1',version:status==='downloaded'?'2.0.2':null},listener,notify;
+ const calls={check:0,download:0,install:0,settings:[],read:0,subscribe:0};
  const send=patch=>{state={...state,...patch};listener?.(state);return state;};
- const desktop={secondary,onUpdateState:callback=>{listener=callback;},onNotificationAction:()=>{},updateState:async()=>state,
-  appInfo:async()=>({version:'2.0.1',autoUpdate:automatic,packaged,aurPackage:status==='managed'}),
+ const desktop={secondary,aurPackage:status==='managed',onUpdateState:callback=>{calls.subscribe++;listener=callback;},onNotificationAction:callback=>{notify=callback;},updateState:async()=>{calls.read++;return state;},
+  appInfo:async()=>({version:'2.0.1',autoUpdate:automatic,packaged}),
   setAutoUpdate:async value=>{automatic=value;calls.settings.push(value);},
   checkUpdates:async()=>{calls.check++;return send({status:'available',version:'2.0.2'});},
   downloadUpdate:async()=>{calls.download++;send({status:'downloading',progress:{percent:50,transferred:1024,total:2048,bytesPerSecond:512}});await Promise.resolve();return send({status:'downloaded',progress:null});},
   installUpdate:async()=>{calls.install++;send({status:'preparing'});await Promise.resolve();return send({status:'downloaded',notice:'install-cancelled'});},
   openRepository:async()=>{},openUpdateRelease:async()=>{}
  };
- const help=createHelp({desktop,modal:async(_,html,setup)=>{const host=document.createElement('form');host.id='about-fixture';host.innerHTML=html;document.body.append(host);setup(host);},message:()=>{},report:error=>{throw error;}});
- return{help,calls,send};
+ const help=createHelp({desktop,modal:async(_,html,setup)=>{const host=document.createElement('form');host.id='about-fixture';host.innerHTML=html;document.body.append(host);setup?.(host);},message:()=>{},report:error=>{throw error;}});
+ return{help,calls,send,notify};
 }
 try{
  let f=fixture();await settle();await f.help.about();
@@ -73,9 +73,12 @@ try{
  f=fixture();await f.help.start();await f.help.about();const delayed=document.querySelector('[name="auto-update"]');delayed.checked=false;delayed.dispatchEvent(new Event('change'));await settle();timers.shift()();await settle();check('延迟启动检查前关闭开关会取消自动检查',f.calls.check===0&&f.calls.download===0);
  f=fixture();await f.help.about();const input=document.querySelector('[name="auto-update"]');input.checked=false;input.dispatchEvent(new Event('change'));await settle();await f.help.check();check('运行时关闭自动开关后检查不再自动下载',f.calls.download===0);
  f=fixture({status:'managed'});await f.help.start();await f.help.about();
- check('AUR 版不安排自动检查且关于页显示包管理器更新方式',timers.length===0&&!document.querySelector('[name="auto-update"]')&&document.querySelector('#about-fixture').textContent.includes('paru -Syu'));
+ check('AUR 版关于页隐藏更新设置和说明',!document.querySelector('[name="auto-update"]')&&!document.querySelector('#about-fixture').textContent.includes('更新'));
+ await f.help.guide();
+ check('AUR 版指南隐藏更新章节',!document.querySelector('.help-guide').textContent.includes('软件更新'));
  await f.help.check();
- check('AUR 手动入口显示更新说明，不发起在线检查或下载',!document.querySelector('#update-panel').hidden&&document.querySelector('#update-hint').textContent.includes('yay -Syu')&&document.querySelector('#update-release').hidden&&document.querySelector('#update-primary').hidden&&f.calls.check===0&&f.calls.download===0);
+ f.notify('update');
+ check('AUR 版绕过更新查询和订阅，不创建面板或状态按钮',timers.length===0&&!document.querySelector('#update-panel,#update-status')&&f.calls.read===0&&f.calls.subscribe===0&&f.calls.check===0&&f.calls.download===0);
  document.getElementById('result').textContent=JSON.stringify({ok:true,checks});
 }catch(error){document.getElementById('result').textContent=JSON.stringify({ok:false,error:error.stack,checks});}
 finally{window.setTimeout=originalTimeout;}
