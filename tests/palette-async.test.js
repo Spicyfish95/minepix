@@ -17,11 +17,12 @@ function indexedDocument(name){
  convertColorMode(doc,'indexed',{palette:'current'});
  return doc;
 }
-function paletteEditor(){
+function paletteEditor(nativeClipboard=false){
  let resolve,reject;
  const pending=new Promise((yes,no)=>{resolve=yes;reject=no;}),messages=[],errors=[];
- const context={documentId:'a',doc:indexedDocument('A'),paletteActive:1,paletteSelection:new Set([1]),paletteRemap:null,dirty:false,mutations:0,
-  navigator:{clipboard:{readText:()=>pending}},normalizeColor,colorValue,modeOf,grayPixel,applyIndexedPalette,parsePaletteClipboard,insertPaletteColors,
+ const context={documentId:'a',doc:indexedDocument('A'),paletteActive:1,paletteSelection:new Set([1]),paletteRemap:null,dirty:false,mutations:0,busy:false,
+  window:{desktop:nativeClipboard?{readClipboardText:()=>pending}:undefined},
+  navigator:{clipboard:{readText:()=>nativeClipboard?Promise.reject(new Error('WebKit permission denied')):pending}},normalizeColor,colorValue,modeOf,grayPixel,applyIndexedPalette,parsePaletteClipboard,insertPaletteColors,
   syncRemapButton:()=>{},message:text=>messages.push(text),showError:text=>errors.push(text)};
  context.documentTabs=new DocumentStore();context.documentTabs.add({documentId:'a',doc:context.doc,dirty:false});
  context.mutate=change=>{change();context.dirty=true;context.mutations++;};
@@ -30,6 +31,11 @@ function paletteEditor(){
  return{context,resolve,reject,messages,errors};
 }
 for(const action of ['pastePaletteColorAfterSelection','pastePaletteValue']){
+ test(`${action} 优先使用桌面剪贴板读取`,async()=>{
+  const {context,resolve,errors}=paletteEditor(true),pasting=context[action](1);
+  resolve('#0000ff');await pasting;
+  assert.deepEqual(errors,[]);assert.equal(context.mutations,1);
+ });
  test(`${action} 正常粘贴修改原文档并保持索引像素一致`,async()=>{
   const {context,resolve,errors}=paletteEditor(),pasting=context[action](1);
   resolve('  #0000ff  ');await pasting;

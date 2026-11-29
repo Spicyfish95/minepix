@@ -222,7 +222,8 @@ export async function initializeDesktop(){
  document.addEventListener('pointerdown',event=>{
   if(event.button===0&&event.target.closest('.window-drag-space,.window-caption'))void current.startDragging();
  });
- const {inputAudit,screenCaptureSupported,nativeReferencePaste}=await bridge.appInfo();
+ const {inputAudit,screenCaptureSupported,nativeReferencePaste,nativeClipboardText}=await bridge.appInfo();
+ if(nativeClipboardText)bridge.readClipboardText=()=>call('readClipboardText');
  Object.assign(bridge,{inputAudit,screenCaptureSupported,nativeReferencePaste});
  window.desktop=bridge;
 }

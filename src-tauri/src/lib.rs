@@ -218,6 +218,16 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 Ok(Value::Null)
             }
         }
+        #[cfg(target_os = "linux")]
+        "readClipboardText" => {
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            window.run_on_main_thread(move || {
+                gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
+                    let _ = sender.send(text.unwrap_or_default().to_owned());
+                });
+            }).map_err(|error| error.to_string())?;
+            receiver.await.map(|text| json!(text)).map_err(|error| error.to_string())
+        }
         "clipboardImages" => screen_capture::clipboard(),
         "readReference" => files::read_reference(&files::native_path(text(&args, 0))).map_err(io_error),
         "saveReference" => {
@@ -303,6 +313,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             "inputAudit": diagnostics::input_audit_enabled(),
             "screenCaptureSupported": cfg!(windows),
             "nativeReferencePaste": cfg!(target_os = "linux"),
+            "nativeClipboardText": cfg!(target_os = "linux"),
             "backend": "tauri-rust"
         })),
         "openRepository" => {

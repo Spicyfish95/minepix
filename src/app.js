@@ -668,11 +668,13 @@ async function copySelectedPaletteColor(){
   try{await navigator.clipboard.writeText(formatPaletteClipboard(colors));message(colors.length>1?`已复制 ${colors.length} 个颜色`:'已复制颜色值');}catch(error){showError('复制失败：'+error.message);}
 }
 async function pastePaletteColorAfterSelection(){
+  if(busy)return;
   const index=paletteActive,target=documentId;
   if(index===null||!paletteSelection.has(index)||!doc.palette[index])return message('请先选择要粘贴位置的色块');
   try{
-    const text=await navigator.clipboard.readText();
+    const text=await (window.desktop?.readClipboardText?window.desktop.readClipboardText():navigator.clipboard.readText());
     if(documentId!==target)return message('当前项目已切换，请重新粘贴色板颜色');
+    if(busy)return message('请先完成当前操作');
     const {colors,skipped}=parsePaletteClipboard(text);
     if(!colors.length)return message('剪贴板没有可用的 HEX 颜色');
     insertPaletteColorsAfter(index,colors,skipped);
@@ -693,10 +695,12 @@ async function copyPaletteValue(index){
   try{await navigator.clipboard.writeText(doc.palette[index].toUpperCase());message('已复制颜色值');}catch(error){showError('复制失败：'+error.message);}
 }
 async function pastePaletteValue(index){
+  if(busy)return;
   const target=documentId;
   try{
-    const text=await navigator.clipboard.readText();
+    const text=await (window.desktop?.readClipboardText?window.desktop.readClipboardText():navigator.clipboard.readText());
     if(documentId!==target)return message('当前项目已切换，请重新粘贴色板颜色');
+    if(busy)return message('请先完成当前操作');
     setPaletteColor(index,text.trim());message('已粘贴颜色值');
   }catch(error){showError('粘贴失败：'+error.message);}
 }
