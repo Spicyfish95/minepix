@@ -245,15 +245,37 @@ impl Windows {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn register_file_drop(window: &WebviewWindow, editor: &str) {
+    let app = window.app_handle().clone();
+    let editor = editor.to_owned();
+    let source = window.label().to_owned();
+    window.on_window_event(move |event_type| {
+        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position, .. }) = event_type
+            && let Some(window) = app.get_webview_window(&editor)
+        {
+            // WebKitGTK reports widget coordinates in GTK logical pixels.
+            if let Err(error) = event(&window, "file:drop", json!({
+                "source": source, "paths": paths, "x": position.x, "y": position.y,
+            })) {
+                eprintln!("无法处理拖入文件：{error}");
+            }
+        }
+    });
+}
+
 pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
     let handle = app.clone();
-    let window = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    #[cfg(target_os = "linux")]
+    let editor = label.to_owned();
+    let builder = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("MinePix")
         .inner_size(1440.0, 960.0)
         .min_inner_size(1000.0, 700.0)
-        .decorations(false)
-        .disable_drag_drop_handler()
-        .on_new_window(move |url, features| {
+        .decorations(false);
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.disable_drag_drop_handler();
+    let window = builder.on_new_window(move |url, features| {
             let local = url.path() == "/panel.html"
                 && ((url.scheme() == "tauri" && url.host_str() == Some("localhost"))
                     || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"))
@@ -264,17 +286,21 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
             if !local {
                 return tauri::webview::NewWindowResponse::Deny;
             }
-            let label = format!("panel-{}", uuid::Uuid::new_v4());
-            match tauri::WebviewWindowBuilder::new(
+            let Some(id) = url.query_pairs().find(|(key, _)| key == "id")
+                .and_then(|(_, value)| uuid::Uuid::parse_str(&value).ok()) else {
+                return tauri::webview::NewWindowResponse::Deny;
+            };
+            let panel = tauri::WebviewWindowBuilder::new(
                 &handle,
-                &label,
+                format!("panel-{id}"),
                 WebviewUrl::External("about:blank".parse().unwrap()),
             )
             .window_features(features)
-            .decorations(false)
-            .disable_drag_drop_handler()
+            .decorations(false);
+            #[cfg(not(target_os = "linux"))]
+            let panel = panel.disable_drag_drop_handler();
+            match panel
             .min_inner_size(260.0, 200.0)
-            .initialization_script(format!("window.__MINEPIX_PANEL_LABEL__ = '{}';", label))
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
             })
@@ -282,6 +308,8 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
             .and_then(|window| {
                 crate::drop_paths::register(&window)?;
                 crate::window_dpi::register(&window)?;
+                #[cfg(target_os = "linux")]
+                register_file_drop(&window, &editor);
                 Ok(window)
             })
             {
@@ -295,6 +323,8 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
         .build()?;
     crate::drop_paths::register(&window)?;
     crate::window_dpi::register(&window)?;
+    #[cfg(target_os = "linux")]
+    register_file_drop(&window, label);
     let handle = app.clone();
     let label = label.to_string();
     window.on_window_event(move |event| {

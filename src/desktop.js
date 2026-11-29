@@ -175,7 +175,7 @@ export async function initializeDesktop(){
  Object.assign(bridge,windowBridge(current));
  bridge.windowControl=async action=>{if(action==='close'){await call('closeWindow');return;}return windowBridge(current).windowControl(action);};
  bridge.closeConfirmed=()=>call('closeConfirmed');
- bridge.panelBridge=child=>windowBridge(new Window(child.__MINEPIX_PANEL_LABEL__));
+ bridge.panelBridge=label=>windowBridge(new Window(label));
  bridge.windowMenu=async()=>menu;
  bridge.menuCommand=async({id,role})=>{if(id)dispatch('command',id);else if(role==='quit')await call('quit');else if(role==='togglefullscreen')await current.setFullscreen(!await current.isFullscreen());};
  bridge.setKeymapLabels=labels=>updateMenu(labels,'keys');
@@ -191,6 +191,8 @@ export async function initializeDesktop(){
  bridge.pixelRepairWasm=()=>fetch(new URL('../node_modules/@xprite/pixelate/wasm/pixelfixer_detect_bg.wasm',import.meta.url)).then(response=>response.arrayBuffer());
  let dropSerial=0;
  const pendingPaths=new Map();
+ bridge.openDroppedPath=path=>call('openDroppedPath',path);
+ bridge.onNativeDrop=callback=>subscribe('file:drop',callback);
  subscribe('drop:path',({id,path,error})=>{const pending=pendingPaths.get(id);if(!pending)return;pendingPaths.delete(id);clearTimeout(pending.timer);error?pending.reject(new Error(error)):pending.resolve(path);});
  bridge.openDroppedFile=async file=>{
   if(window.chrome?.webview?.postMessageWithAdditionalObjects){
@@ -200,10 +202,12 @@ export async function initializeDesktop(){
     try{window.chrome.webview.postMessageWithAdditionalObjects(JSON.stringify({minepixFilePath:id}),[file]);}
     catch(error){pendingPaths.delete(id);clearTimeout(timer);reject(error);}
    });
-   return call('openDroppedPath',path);
+   return bridge.openDroppedPath(path);
   }
   const bytes=new Uint8Array(await file.arrayBuffer());
-  return decodeWire(await invokeBackend('open_dropped_bytes',packBinaryPacket({name:file.name||''},[bytes])));
+  const opened=decodeWire(await invokeBackend('open_dropped_bytes',packBinaryPacket({name:file.name||''},[bytes])));
+  if(opened.type==='project')opened.document=await loadReferenceFiles(JSON.parse(opened.data),readReference);
+  return opened;
  };
  await getCurrentWebviewWindow().listen('desktop:event',({payload})=>dispatch(payload.name,payload.data));
  document.addEventListener('pointerdown',event=>{

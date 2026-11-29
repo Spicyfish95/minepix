@@ -2328,10 +2328,10 @@ async function referenceBoardImport(){
   const targetId=referenceImportTarget();
   try{await importBoardImages(await window.desktop.open('reference'),targetId);}catch(error){boardMessage('参考图片导入失败：'+error.message);}
 }
-async function dropReferenceFiles(files){
+async function dropReferenceFiles(files,open=file=>window.desktop.openDroppedFile(file)){
   let targetId=referenceImportTarget();
   for(const file of files)try{
-    const opened=await window.desktop.openDroppedFile(file);
+    const opened=await open(file);
     targetId=ensureReferenceDocument(targetId);
     await addBoardImage(opened.data,opened.name,opened.mime,targetId,opened.sourcePath);
   }catch(error){boardMessage('参考图片导入失败：'+error.message);}
@@ -2984,7 +2984,29 @@ if(!window.desktop?.testing&&!window.desktop?.secondary){void(async()=>{const fi
 let incomingFileQueue=Promise.resolve();
 window.desktop?.onOpenFile(file=>{incomingFileQueue=incomingFileQueue.then(()=>importFile(file,true)).catch(error=>showError('打开失败：'+error.message));});
 onUI('dragover',event=>{if(event.dataTransfer?.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
-onUI('drop',event=>{if(!event.dataTransfer?.files.length)return;event.preventDefault();if(busy||gesture||shapeSession||$('modal').open)return;void(async()=>{for(const file of event.dataTransfer.files)try{if(!window.desktop)throw new Error('拖放请使用桌面版');const opened=await window.desktop.openDroppedFile(file);await importFile(opened,true);}catch(error){showError('打开失败：'+error.message);}})();});
+async function openDroppedFiles(files,open){
+ if(busy||gesture||shapeSession||$('modal').open)return;
+ for(const file of files)try{await importFile(await open(file),true);}catch(error){showError('打开失败：'+error.message);}
+}
+onUI('drop',event=>{
+ if(!event.dataTransfer?.files.length)return;
+ event.preventDefault();
+ void openDroppedFiles([...event.dataTransfer.files],file=>{
+  if(!window.desktop)throw new Error('拖放请使用桌面版');
+  return window.desktop.openDroppedFile(file);
+ });
+});
+window.desktop?.onNativeDrop?.(({source,paths,x,y})=>{
+ const floating=[...window.workspaceLayout.floats.values()].find(panel=>panel.label===source);
+ const surface=source===editorHost.id?document:floating?.child.document;
+ if(!surface)return;
+  const target=surface.elementFromPoint(x,y);
+ if(target?.closest('.reference-viewport')){
+  const images=paths.filter(path=>/\.(png|jpe?g|webp|gif|bmp|svg|ico)$/i.test(path));
+  if(images.length){void dropReferenceFiles(images,window.desktop.openDroppedPath);return;}
+ }
+ void openDroppedFiles(paths,window.desktop.openDroppedPath);
+});
 
 window.startInputAudit=()=>{penPreferences={...DEFAULT_PEN,mode:'both'};inputPreferences={...DEFAULT_INPUT};replaceDocument(createDocument(96,48,'Wacom 实机测试'),true);brushSettings={shape:'circle',angle:0,opacity:100,ink:'simple',pixelPerfect:false,filled:false,pattern:null};brush=12;updateBrushControls();setTool('pencil');setColor('#edb75b');fit();const panel=document.createElement('section');panel.className='device-audit';panel.innerHTML='<strong>Wacom 实机验收</strong><p>在画布上从轻到重画几笔。若笔有橡皮端，请翻转擦除。画完点击“保存验收记录”。</p><output>等待真实数位笔事件…</output><button>保存验收记录</button>';document.body.append(panel);const state={trustedPenSamples:0,pressureMin:1,pressureMax:0,eraserSamples:0,strokes:0,cancels:0,types:[],samples:[]};let queued=false;const report=()=>({...state,pressureVaries:state.pressureMax-state.pressureMin>.1,historyEntries:history.undoStack.length,gestureActive:!!gesture,dpr:devicePixelRatio,zoom,overlay:{w:overlay.width,h:overlay.height},viewport:{w:viewport.clientWidth,h:viewport.clientHeight}});const save=async()=>{const result=await window.desktop.recordInputAudit(report());panel.querySelector('output').textContent=`笔采样 ${state.trustedPenSamples} · 压力 ${state.pressureMin.toFixed(3)}—${state.pressureMax.toFixed(3)} · ${result.ok?'压感检查通过':'仍需更多轻重笔触'} · 记录已保存`;};const listener=e=>{if(!e.isTrusted)return;if(!state.types.includes(e.pointerType))state.types.push(e.pointerType);if(e.pointerType==='pen'){if(e.type==='pointerup')state.strokes++;if(e.type==='pointercancel')state.cancels++;if(e.pressure>0&&e.buttons){state.trustedPenSamples++;state.pressureMin=Math.min(state.pressureMin,e.pressure);state.pressureMax=Math.max(state.pressureMax,e.pressure);if(e.button===5||e.buttons&32)state.eraserSamples++;if(state.samples.length<8192)state.samples.push({type:e.type,x:e.clientX,y:e.clientY,pressure:e.pressure,tiltX:e.tiltX,tiltY:e.tiltY,button:e.button,buttons:e.buttons,pointerType:e.pointerType,isTrusted:e.isTrusted});panel.querySelector('output').textContent=`笔采样 ${state.trustedPenSamples} · 压力 ${state.pressureMin.toFixed(3)}—${state.pressureMax.toFixed(3)} · 笔尾 ${state.eraserSamples}`;}}if(!queued){queued=true;setTimeout(()=>{queued=false;void window.desktop.recordInputAudit(report());},300);}};for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])viewport.addEventListener(type,listener,true);panel.querySelector('button').onclick=save;void window.desktop.recordInputAudit(report());message('Wacom 实机验收：请在画布上实际绘画');};
 window.minepixLocale={get:locale,set:next=>persistLocale(next)};window.pixpixLocale=window.minepixLocale;

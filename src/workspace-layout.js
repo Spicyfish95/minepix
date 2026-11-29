@@ -89,11 +89,13 @@ export function initWorkspaceLayout({canShowPanel=()=>true}={}){
   if(!canShowPanel(id))return;
   if(floats.has(id)){floats.get(id).child.focus();return;}
   const home=Object.keys(state.slots).find(name=>state.slots[name].includes(id))||state.floating[id]?.home||homes[id];
-  const child=window.open(new URL('./panel.html',location.href).href,'pixel-panel-'+id,'width=420,height=560');if(!child)throw new Error('无法创建面板窗口');
-  const floating={child,home,index:state.slots[home].indexOf(id),returning:false};floats.set(id,floating);
+  const token=crypto.randomUUID(),label='panel-'+token,url=new URL('./panel.html',location.href);
+  url.searchParams.set('id',token);
+  const child=window.open(url.href,'pixel-panel-'+id,'width=420,height=560');if(!child)throw new Error('无法创建面板窗口');
+  const floating={child,label,home,index:state.slots[home].indexOf(id),returning:false};floats.set(id,floating);
   await new Promise(resolve=>{if(child.document.getElementById('floating-root'))resolve();else child.addEventListener('load',resolve,{once:true});});
    if(!canShowPanel(id)){floating.returning=true;child.close();floats.delete(id);return;}
-   child.desktop=window.desktop.panelBridge(child);
+   child.desktop=window.desktop.panelBridge(label);
    const unregister=registerSurface(child.document);child.document.title='MinePix · '+titles[id];panelWindowChrome(child.document,{pinnable:['reference','terrain-preview','preview'].includes(id)});syncSurfaceThemes(document.documentElement.dataset.theme);
    const unregisterLocale=registerLocaleSurface(child.document);
    child.document.addEventListener('pointerdown',event=>{if(event.button===0&&event.target.closest('.window-caption'))void child.desktop.startDragging();});
