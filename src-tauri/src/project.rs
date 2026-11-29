@@ -217,7 +217,7 @@ impl ReferenceChunkCache {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SaveTarget { file_path: Option<String>, default_format: Option<String> }
+struct SaveTarget { file_path: Option<String>, default_format: Option<String>, document_id: Option<String> }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -275,6 +275,7 @@ impl<'a> PackedSave<'a> {
         Err(invalid("项目像素块缺失"))
     }
     pub fn save_as(&self) -> bool { self.metadata.save_as }
+    pub fn document_id(&self) -> Option<&str> { self.metadata.target.as_ref()?.document_id.as_deref() }
     pub fn target(&self) -> Option<&Option<String>> { self.metadata.target.as_ref().map(|target| &target.file_path) }
 
     pub fn default_format(&self) -> &str {

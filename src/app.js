@@ -1817,8 +1817,15 @@ function enterEmptyState(){
 }
 function restoreDocumentState(state){activeSliceId=null;stopPreview();stop();onionCache.clear();frameCache.clear();referenceCache.clear();({documentId,doc,fi,li,selection,previousSelection,zoom,pan,dirty,saved,boardRevision,savedBoardRevision,filePath,frameSelection,frameAnchor,celRange,celAnchor}=state);if(state.view.viewport)pan={x:pan.x+(viewport.clientWidth-state.view.viewport.w)/2,y:pan.y+(viewport.clientHeight-state.view.viewport.h)/2};history.restore(state.historyState);restorePaletteUI(state.paletteUI);documentTabs.active=documentId;window.desktop?.activateDocument(filePath);$('grid').checked=state.view.grid;$('onion').checked=state.view.onion;$('timeline-mode').value=state.view.timeline;setDirty(dirty);render();$('play-range').value=state.view.range;$('play-direction').value=state.view.direction;$('play-once').checked=state.view.once;place();draw();}
 function switchDocument(id){if(id===documentId)return;if(busy||gesture||shapeSession||celGesture||$('modal').open){message('请先完成当前操作');return;}documentTabs.save(captureDocumentState());if(dirty)void flushRecovery();restoreDocumentState(documentTabs.get(id));}
-async function closeDocumentTab(id=documentId){if(busy||gesture||shapeSession||celGesture||$('modal').open)return;switchDocument(id);if(documentId!==id||!await confirmDiscard(true)||documentId!==id)return;await flushRecovery();if(documentId!==id||dirty||gesture||shapeSession||projectSaves.has(id))return;closedDocuments.push(captureDocumentState());if(closedDocuments.length>10)closedDocuments.shift();const next=documentTabs.remove(id);if(next)restoreDocumentState(next);else enterEmptyState();pruneDocumentCaches();}
-function reopenDocument(){const state=closedDocuments.pop();if(!state)return message('没有可重开的文档');state.dirty=state.historyState.revision!==state.saved||state.boardRevision!==state.savedBoardRevision;documentTabs.save(captureDocumentState());documentTabs.add(state);restoreDocumentState(state);scheduleRecovery();message('已重开关闭文档');}
+async function closeDocumentTab(id=documentId){if(busy||gesture||shapeSession||celGesture||$('modal').open)return;switchDocument(id);if(documentId!==id||!await confirmDiscard(true)||documentId!==id)return;await flushRecovery();if(documentId!==id||dirty||gesture||shapeSession||projectSaves.has(id))return;closedDocuments.push(captureDocumentState());if(closedDocuments.length>10)closedDocuments.shift();const next=documentTabs.remove(id);if(next)restoreDocumentState(next);else enterEmptyState();pruneDocumentCaches();await window.desktop?.releaseProject?.(id);}
+async function reopenDocument(){
+ const state=closedDocuments.at(-1);
+ if(!state)return message('没有可重开的文档');
+ if(state.filePath&&window.desktop?.claimProject&&!await window.desktop.claimProject(state.filePath,state.documentId))return;
+ closedDocuments.splice(closedDocuments.indexOf(state),1);
+ state.dirty=state.historyState.revision!==state.saved||state.boardRevision!==state.savedBoardRevision;
+ documentTabs.save(captureDocumentState());documentTabs.add(state);restoreDocumentState(state);scheduleRecovery();message('已重开关闭的文档');
+}
 async function recentDialog(){
  if(!window.desktop)return message('最近文件请使用桌面版');
  const entries=await window.desktop.recentFiles();
@@ -1880,17 +1887,22 @@ async function importSheetManifest(file,newTab=false){
   }finally{setBusy(false);}
 }
 function existingProjectTab(path){return path&&documentTabs.items.find(item=>item.state.filePath===path);}
-async function importFile(file,newTab=false){
+async function importFile(file,newTab=false,claimedId){
   if(newTab&&(file.type==='project'||file.type==='aseprite')){
     const existing=existingProjectTab(file.filePath);
     if(existing){switchDocument(existing.id);return;}
   }
-  if(file.rawProject)return importFile(await window.desktop.loadOpenedProject(file),newTab);
+  if(file.rawProject){
+    const id=crypto.randomUUID();
+    if(!await window.desktop.claimProject(file.filePath,id))return;
+    try{return await importFile(await window.desktop.loadOpenedProject(file),newTab,id);}
+    finally{if(!documentTabs.items.some(item=>item.id===id))await window.desktop.releaseProject(id);}
+  }
   if(file.type==='palette'){const target=documentId,colors=await importPaletteFile(file.name,paletteBytes(file.data));if(documentId===target)loadPaletteColors(colors,file.name);return;}
-  if(file.type==='aseprite'){const next=validateDocument(file.doc);replaceDocument(next,!!file.filePath,file.filePath||null,crypto.randomUUID(),newTab);message('已打开 Aseprite '+(next.colorMode||'rgba').toUpperCase()+(file.warnings?.length?' · '+file.warnings.join('；'):''));return;}
+  if(file.type==='aseprite'){const next=validateDocument(file.doc);replaceDocument(next,!!file.filePath,file.filePath||null,claimedId||crypto.randomUUID(),newTab);message('已打开 Aseprite '+(next.colorMode||'rgba').toUpperCase()+(file.warnings?.length?' · '+file.warnings.join('；'):''));return;}
   if(file.type==='sheet-manifest')return importSheetManifest(file,newTab);
   if(file.type==='sequence')return importPngSequence(file,newTab);
-  if(file.type==='project'){const next=validateDocument(file.document??JSON.parse(file.data));replaceDocument(next,true,file.filePath||null,crypto.randomUUID(),newTab);message('项目已打开');const copy=file.filePath&&await window.desktop?.recoveryForPath(file.filePath);if(copy){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const answer=await modal('恢复未保存内容？',`<p>${file.name} 有意外关闭时留下的未保存副本。是否恢复？</p>`,null,null,{confirm:'恢复'});if(answer){const restored=await window.desktop.loadRecovery(copy.id);replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,restored.filePath,restored.id);message('已恢复未保存内容');}else await window.desktop.discardRecovery(file.filePath);}return;}
+  if(file.type==='project'){const next=validateDocument(file.document??JSON.parse(file.data));replaceDocument(next,true,file.filePath||null,claimedId||crypto.randomUUID(),newTab);message('项目已打开');const copy=file.filePath&&await window.desktop?.recoveryForPath(file.filePath);if(copy){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const answer=await modal('恢复未保存内容？',`<p>${file.name} 有意外关闭时留下的未保存副本。是否恢复？</p>`,null,null,{confirm:'恢复'});if(answer){const restored=await window.desktop.loadRecovery(copy.id);replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,restored.filePath,documentId);message('已恢复未保存内容');}else await window.desktop.discardRecovery(file.filePath);}return;}
   if(file.type==='gif'){
     setBusy(true);stop();
     try{
@@ -1910,7 +1922,7 @@ async function saveProject(saveAs=false){
   const pending=(async()=>{
    try{
     message('正在后台保存项目…');
-    const result=window.desktop?await window.desktop.saveProject(snapshot,snapshot.name,saveAs,path,frameIndex):await saveData(documentJSON(snapshot),'project',snapshot.name);
+    const result=window.desktop?await window.desktop.saveProject(snapshot,snapshot.name,saveAs,path,frameIndex,target):await saveData(documentJSON(snapshot),'project',snapshot.name);
     if(!result){message('已取消保存');return false;}
     if(window.desktop)rememberSaveFormat(localStorage,result.filePath);
     if(documentId===target){
@@ -2983,7 +2995,7 @@ async function recover(){
   const answer=await modal('恢复未保存内容？','<p>是否恢复当前项目意外关闭时留下的未保存副本？</p>',null,null,{confirm:'恢复'});
   if(!answer)return;
   const record=await window.desktop.loadRecovery(copy.id);
-  replaceDocument(validateDocument(record.document??JSON.parse(record.data)),false,record.filePath,record.id);
+  replaceDocument(validateDocument(record.document??JSON.parse(record.data)),false,record.filePath,documentId);
 }
 function wireDocumentState(state){return{...state,frameSelection:[...state.frameSelection]};}
 window.desktop?.onDocumentRequest(async(operation,data)=>{
@@ -3005,6 +3017,7 @@ window.desktop?.onDocumentRequest(async(operation,data)=>{
  throw new Error('未知文档传递操作');
 });
 window.desktop?.onEditorError(showError);
+window.desktop?.onProjectFocus?.(id=>{if(documentTabs.items.some(item=>item.id===id))switchDocument(id);});
 let documentDrag=null;
 function startDocumentDrag(event,id){documentDrag={id,accepted:false,cancelled:false};event.dataTransfer.setData('application/x-pixel-document',JSON.stringify({owner:editorHost.id,id}));event.dataTransfer.effectAllowed='move';}
 function finishDocumentDrag(event,id){const pending=documentDrag;documentDrag=null;uiAll('.document-tab[data-drop]').forEach(tab=>delete tab.dataset.drop);if(pending&&!pending.accepted&&!pending.cancelled&&event.dataTransfer.dropEffect==='none')void window.desktop.detachDocument(id).catch(error=>showError(error.message));}

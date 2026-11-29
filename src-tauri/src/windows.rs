@@ -22,12 +22,40 @@ pub struct Editor {
 }
 
 #[derive(Default)]
+pub(crate) struct ProjectOwners {
+    paths: HashMap<String, (String, String)>,
+}
+
+impl ProjectOwners {
+    pub(crate) fn owner(&self, path: &str) -> Option<&(String, String)> {
+        self.paths.get(&crate::files::key(path))
+    }
+
+    pub(crate) fn claim(&mut self, path: &str, window: &str, id: &str) {
+        self.release(window, id);
+        self.paths.insert(crate::files::key(path), (window.into(), id.into()));
+    }
+
+    pub(crate) fn release(&mut self, window: &str, id: &str) {
+        self.paths.retain(|_, (owner, document)| owner != window || document != id);
+    }
+
+    pub(crate) fn check_save(&self, path: &str, window: &str, id: Option<&str>) -> Result<(), String> {
+        if self.owner(path).is_some_and(|(owner, document)| owner != window || id.is_some_and(|id| id != document)) {
+            return Err("文件已在其他标签或窗口打开，请先切换到该项目".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
 pub struct Windows {
     serial: AtomicU64,
     pending: Mutex<HashMap<u64, Pending>>,
     ready: Mutex<HashMap<String, oneshot::Sender<()>>>,
     transfers: Arc<Mutex<HashMap<String,Transfer>>>,
     pub editors: Mutex<HashMap<String, Editor>>,
+    pub(crate) projects: Mutex<ProjectOwners>,
 }
 
 pub fn event<R: tauri::Runtime>(
@@ -126,8 +154,17 @@ impl Windows {
         }
     }
 
+    pub(crate) fn move_projects(&self, source: &str, target: &str, id: Option<&str>) {
+        for (owner, document) in self.projects.lock().unwrap().paths.values_mut() {
+            if owner == source && id.is_none_or(|id| document == id) {
+                *owner = target.into();
+            }
+        }
+    }
+
     pub fn destroyed(&self, label: &str) {
         self.editors.lock().unwrap().remove(label);
+        self.projects.lock().unwrap().paths.retain(|_, (owner, _)| owner != label);
         self.ready.lock().unwrap().remove(label);
         self.pending
             .lock()
@@ -209,6 +246,7 @@ impl Windows {
             let states = self.request(&window, "take-all", json!({})).await?;
             self.request(&target, "adopt", json!({"states":states}))
                 .await?;
+            self.move_projects(label, target.label(), None);
             self.allow_close(label);
             window.close().map_err(|error| error.to_string())?;
         } else {
@@ -375,6 +413,25 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn projects_keep_their_owner_on_moves_and_reject_conflicting_saves() {
+        let windows = Windows::default();
+        windows.projects.lock().unwrap().claim("/work/a.pix", "main", "a");
+        windows.move_projects("main", "child", Some("a"));
+        {
+            let mut projects = windows.projects.lock().unwrap();
+            assert!(projects.check_save("/work/a.pix", "main", Some("a")).is_err());
+            assert!(projects.check_save("/work/a.pix", "child", Some("other")).is_err());
+            assert!(projects.check_save("/work/a.pix", "child", Some("a")).is_ok());
+            projects.release("main", "a");
+            assert!(projects.owner("/work/a.pix").is_some());
+            projects.claim("/work/renamed.pix", "child", "a");
+            assert!(projects.owner("/work/a.pix").is_none());
+        }
+        windows.destroyed("child");
+        assert!(windows.projects.lock().unwrap().owner("/work/renamed.pix").is_none());
+    }
+
     #[test]
     fn binary_transfer_requires_live_source_and_granted_destination(){
         let windows=Windows::default();let(sender,_receiver)=oneshot::channel();

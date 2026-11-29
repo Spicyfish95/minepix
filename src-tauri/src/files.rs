@@ -64,6 +64,18 @@ pub(crate) fn native_path(text: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
+pub(crate) fn canonical_target(path: &Path) -> io::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        Ok(path) => Ok(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            let name = path.file_name().ok_or_else(|| crate::files::error("文件路径无效"))?;
+            Ok(fs::canonicalize(parent)?.join(name))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub fn launch_paths<T: AsRef<std::ffi::OsStr>>(arguments: &[T], cwd: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     arguments.iter().skip(1).filter_map(|arg| {

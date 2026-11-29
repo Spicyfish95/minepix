@@ -103,8 +103,18 @@ async fn save_project_packed(
         let Some(chosen) = with_save_target(picker, &default).save_file().await else { return Ok(Value::Null) };
         chosen.path().to_path_buf()
     } else { files::native_path(&previous.unwrap()) };
-    let result = state.files.lock().unwrap().save_packed(window.label(), &target, &packed)
-        .map_err(|error| error.to_string())?;
+    let target = files::canonical_target(&target).map_err(|error| error.to_string())?;
+    let path = files::path_text(&target);
+    let result = {
+        let mut projects = state.windows.projects.lock().unwrap();
+        projects.check_save(&path, window.label(), packed.document_id())?;
+        let result = state.files.lock().unwrap().save_packed(window.label(), &target, &packed)
+            .map_err(|error| error.to_string())?;
+        if let Some(id) = packed.document_id() {
+            projects.claim(&path, window.label(), id);
+        }
+        result
+    };
     state.recovery.lock().unwrap().clear_saved(&files::path_text(&target))
         .map_err(|error| error.to_string())?;
     Ok(result)
@@ -262,6 +272,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 let _ = child.close();
                 return Err(error);
             }
+            state.windows.move_projects(window.label(), child.label(), id.as_str());
             state.windows.remove_document(&window, id).await?;
             Ok(json!(child.label()))
         }
@@ -279,6 +290,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 .request(&source, "take", json!({"id":options["id"]}))
                 .await?;
             state.windows.request(&window,"adopt",json!({"states":[document],"beforeId":options["beforeId"],"after":options["after"]})).await?;
+            state.windows.move_projects(source.label(), window.label(), options["id"].as_str());
             state
                 .windows
                 .remove_document(&source, options["id"].clone())
@@ -353,6 +365,32 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 window.label().into(),
                 args.first().and_then(Value::as_bool).unwrap_or(false),
             );
+            Ok(Value::Null)
+        }
+        "claimProject" => {
+            let path = files::path_text(&files::canonical_target(&files::native_path(text(&args, 0))).map_err(io_error)?);
+            let id = text(&args, 1);
+            let owner = {
+                let mut projects = state.windows.projects.lock().unwrap();
+                let owner = projects.owner(&path).cloned();
+                if owner.is_none() {
+                    projects.claim(&path, window.label(), id);
+                }
+                owner
+            };
+            if let Some((label, document)) = owner {
+                if let Some(target) = window.app_handle().get_webview_window(&label) {
+                    let _ = target.show();
+                    let _ = target.unminimize();
+                    let _ = target.set_focus();
+                    windows::event(&target, "project:focus", json!(document))?;
+                }
+                return Ok(json!(false));
+            }
+            Ok(json!(true))
+        }
+        "releaseProject" => {
+            state.windows.projects.lock().unwrap().release(window.label(), text(&args, 0));
             Ok(Value::Null)
         }
         "activateDocument" => {
@@ -506,7 +544,18 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 if options["binary"] == false { encoded.as_bytes().to_vec() }
                 else { base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|error| error.to_string())? }
             };
-            let result = state.files.lock().unwrap().save_image(window.label(), &target, &bytes).map_err(io_error)?;
+            let target = files::canonical_target(&target).map_err(io_error)?;
+            let path = files::path_text(&target);
+            let result = {
+                let mut projects = state.windows.projects.lock().unwrap();
+                let id = options["documentId"].as_str();
+                projects.check_save(&path, window.label(), id)?;
+                let result = state.files.lock().unwrap().save_image(window.label(), &target, &bytes).map_err(io_error)?;
+                if let Some(id) = id {
+                    projects.claim(&path, window.label(), id);
+                }
+                result
+            };
             state.recovery.lock().unwrap().clear_saved(&files::path_text(&target)).map_err(io_error)?;
             Ok(result)
         }
@@ -544,7 +593,12 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             } else {
                 files::native_path(&previous.unwrap())
             };
-            let result = state.files.lock().unwrap().save_project(window.label(), &target, data).map_err(io_error)?;
+            let target = files::canonical_target(&target).map_err(io_error)?;
+            let result = {
+                let projects = state.windows.projects.lock().unwrap();
+                projects.check_save(&files::path_text(&target), window.label(), None)?;
+                state.files.lock().unwrap().save_project(window.label(), &target, data).map_err(io_error)?
+            };
             state
                 .recovery
                 .lock()

@@ -133,8 +133,8 @@ export async function initializeDesktop(){
  };
  bridge.saveProject=createDocumentSaver({
   getDefaultFormat:()=>readSaveFormat(localStorage),choosePath:options=>call('chooseProjectPath',options),encodeImage:encodeSingleImage,
-  savePacked:async(data,name,filePath)=>invokeBackend('save_project_packed',await projectSaveClient.pack(data,name,false,{filePath})),
-  saveImage:(filePath,encoded)=>exports.image({filePath,...encoded})
+  savePacked:async(data,name,filePath,documentId)=>invokeBackend('save_project_packed',await projectSaveClient.pack(data,name,false,{filePath,documentId})),
+  saveImage:(filePath,encoded,documentId)=>exports.image({filePath,...encoded,documentId})
  });
  window.addEventListener('unload',()=>projectSaveClient.dispose(),{once:true});
  const recentThumbnails=createThumbnailCache({storage:localStorage,generate:async path=>{
@@ -161,6 +161,9 @@ export async function initializeDesktop(){
  bridge.open=(mode,deferProject=false)=>callOpened('open',[mode??null],deferProject);
  bridge.startupFiles=(deferProject=false)=>callOpened('startupFiles',[],deferProject);
  bridge.loadOpenedProject=file=>resolveOpened(file);
+ bridge.claimProject=(path,id)=>call('claimProject',path,id);
+ bridge.releaseProject=id=>call('releaseProject',id);
+ bridge.onProjectFocus=callback=>subscribe('project:focus',callback);
  bridge.decodeGif=async bytes=>unpackProjectReadPacket(await invokeBackend('decode_gif_packed',bytes),{typed:true});
  bridge.onOpenFile=callback=>subscribe('open-file-data',callback);
  bridge.onDocumentRequest=callback=>subscribe('editor:request',async({requestId,operation,data})=>{
