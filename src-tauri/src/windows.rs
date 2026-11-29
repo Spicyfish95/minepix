@@ -31,13 +31,22 @@ impl ProjectOwners {
         self.paths.get(&crate::files::key(path))
     }
 
-    pub(crate) fn claim(&mut self, path: &str, window: &str, id: &str) {
-        self.release(window, id);
-        self.paths.insert(crate::files::key(path), (window.into(), id.into()));
+    pub(crate) fn claim(&mut self, path: &str, window: &str, id: &str) -> Option<String> {
+        let previous = self.release(window, id);
+        let path = crate::files::key(path);
+        let different = previous.filter(|old| old != &path);
+        self.paths.insert(path, (window.into(), id.into()));
+        different
     }
 
-    pub(crate) fn release(&mut self, window: &str, id: &str) {
-        self.paths.retain(|_, (owner, document)| owner != window || document != id);
+    pub(crate) fn release(&mut self, window: &str, id: &str) -> Option<String> {
+        let path = self.paths.iter().find(|(_, (owner, document))| owner == window && document == id)?.0.clone();
+        self.paths.remove(&path);
+        Some(path)
+    }
+
+    pub(crate) fn paths_for(&self, window: &str) -> Vec<String> {
+        self.paths.iter().filter(|(_, (owner, _))| owner == window).map(|(path, _)| path.clone()).collect()
     }
 
     pub(crate) fn check_save(&self, path: &str, window: &str, id: Option<&str>) -> Result<(), String> {
@@ -400,6 +409,13 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
             }
             tauri::WindowEvent::Destroyed => {
                 state.gif_exports.lock().unwrap().remove(&label);
+                {
+                    let projects = state.windows.projects.lock().unwrap();
+                    let mut files = state.files.lock().unwrap();
+                    for path in projects.paths_for(&label) {
+                        files.forget_project(&path);
+                    }
+                }
                 state.windows.destroyed(&label);
                 if state.windows.editors.lock().unwrap().is_empty() {
                     if let Some(overlay) = handle.get_webview_window("screen-capture") {

@@ -60,6 +60,10 @@ impl AtomicOutput {
     }
 
     pub(crate) fn commit(self, file: File) -> io::Result<()> {
+        self.commit_checked(file, |_| Ok(()))
+    }
+
+    fn commit_checked(self, file: File, check: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         check_size(file.metadata()?.len())?;
         #[cfg(unix)]
         match fs::metadata(&self.target) {
@@ -69,6 +73,7 @@ impl AtomicOutput {
         }
         file.sync_all()?;
         drop(file);
+        check(&self.target)?;
         fs::rename(self.staged_file(), &self.target)
     }
 }
@@ -81,10 +86,14 @@ impl Drop for AtomicOutput {
 }
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    write_atomic_checked(path, data, |_| Ok(()))
+}
+
+pub(crate) fn write_atomic_checked(path: &Path, data: &[u8], check: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     check_size(data.len() as u64)?;
     let (output, mut file) = AtomicOutput::create(path)?;
     file.write_all(data)?;
-    output.commit(file)
+    output.commit_checked(file, check)
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {

@@ -1,4 +1,4 @@
-use crate::storage::{read_file, write_atomic, write_json};
+use crate::storage::{read_file, write_atomic_checked, write_json};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +18,33 @@ pub struct RecentFile {
     pub file_stamp: Option<String>,
 }
 
+#[derive(PartialEq, Eq)]
+struct FileVersion {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: std::time::SystemTime,
+}
+
+fn file_version(path: &Path) -> io::Result<FileVersion> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() {
+        return Err(error("文件已被外部修改或替换，请另存为其他路径"));
+    }
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(FileVersion {
+        len: metadata.len(),
+        modified: metadata.modified()?,
+        #[cfg(unix)]
+        identity: (metadata.dev(), metadata.ino(), metadata.ctime(), metadata.ctime_nsec()),
+        #[cfg(windows)]
+        created: metadata.created()?,
+    })
+}
+
 pub struct Files {
     pub root: PathBuf,
     pub active: HashMap<String, String>,
@@ -26,6 +53,7 @@ pub struct Files {
     startup_ready: bool,
     recent: Vec<RecentFile>,
     reference_chunks: crate::project::ReferenceChunkCache,
+    versions: HashMap<String, FileVersion>,
 }
 
 fn error(message: &str) -> io::Error {
@@ -164,7 +192,27 @@ impl Files {
             startup_ready: false,
             recent,
             reference_chunks: crate::project::ReferenceChunkCache::default(),
+            versions: HashMap::new(),
         })
+    }
+
+    pub(crate) fn watch_project(&mut self, path: &Path) -> io::Result<()> {
+        self.versions.insert(key(&path_text(path)), file_version(path)?);
+        Ok(())
+    }
+
+    pub(crate) fn forget_project(&mut self, path: &str) {
+        self.versions.remove(&key(path));
+    }
+
+    pub(crate) fn check_disk_version(&self, path: &Path) -> io::Result<()> {
+        if let Some(expected) = self.versions.get(&key(&path_text(path))) {
+            if file_version(path).as_ref().is_ok_and(|actual| actual == expected) {
+                return Ok(());
+            }
+            return Err(error("文件已被外部修改或替换，请另存为其他路径"));
+        }
+        Ok(())
     }
 
     pub fn receive_launch(&mut self, paths: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -354,7 +402,8 @@ impl Files {
     }
 
     fn save_encoded(&mut self, window: &str, target: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
-        write_atomic(target, bytes)?;
+        write_atomic_checked(target, bytes, |path| self.check_disk_version(path))?;
+        self.watch_project(target)?;
         let text = path_text(target);
         self.active.insert(window.into(), text.clone());
         self.selected.insert(text.clone());
@@ -366,6 +415,27 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watched_project_rejects_external_replacement_and_keeps_disk_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("project.pix");
+        let mut files = Files::new(root.path().join("settings")).unwrap();
+        fs::write(&target, b"original").unwrap();
+        files.watch_project(&target).unwrap();
+        files.save_encoded("main", &target, "project", b"mine").unwrap();
+        files.save_encoded("main", &target, "project", b"ours").unwrap();
+        let external = root.path().join("replacement");
+        fs::write(&external, b"them").unwrap();
+        fs::rename(external, &target).unwrap();
+
+        assert!(files.save_encoded("main", &target, "project", b"lost").is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"them");
+        let copy = root.path().join("copy.pix");
+        files.save_encoded("main", &copy, "copy", b"retained edits").unwrap();
+        assert_eq!(fs::read(copy).unwrap(), b"retained edits");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
+    }
 
     #[test]
     fn recent_file_stamp_tracks_content_without_persisting_derived_metadata() {
