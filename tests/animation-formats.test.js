@@ -15,6 +15,6 @@ test('independent GIF fixture includes partial frames and restore-previous/backg
 });
 test('animation scopes honor tag direction and RGBA packing is unsigned',async()=>{
   const doc=createDocument(1,1);addFrame(doc,0);addFrame(doc,1);doc.tags=[{id:'walk',from:0,to:2,direction:'reverse'}];
-  assert.deepEqual(animationIndices(doc,'walk',new Set([1]),'tag'),[2,1,0]);assert.deepEqual(animationIndices(doc,'all',new Set([1]),'pingpong'),[0,1,2,1]);assert.deepEqual(rgbaPixels(rgba([255,0,0,128])),[0xff000080]);
+  assert.deepEqual(animationIndices(doc,'walk',new Set([1]),'tag'),[2,1,0]);assert.deepEqual(animationIndices(doc,'all',new Set([1]),'pingpong'),[0,1,2,1]);assert.deepEqual(rgbaPixels(rgba([255,0,0,128])),Uint32Array.of(0xff000080));
   await assert.rejects(decodeGif(new Uint8Array(13),'bad.gif'),/有效/);
 });

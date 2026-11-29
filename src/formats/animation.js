@@ -7,7 +7,7 @@ export function animationIndices(doc,scope,selection,direction='timeline'){
   return playbackSequence(indices,direction==='tag'?tag?.direction||'forward':direction);
 }
 export function animationTags(doc,indices){return remapTags(doc.tags,indices);}
-export function rgbaPixels(rgba){const pixels=new Array(rgba.length/4);for(let i=0;i<pixels.length;i++){const p=i*4;pixels[i]=((rgba[p]<<24)|(rgba[p+1]<<16)|(rgba[p+2]<<8)|rgba[p+3])>>>0;}return pixels;}
+export function rgbaPixels(rgba){const pixels=new Uint32Array(rgba.length/4);for(let i=0;i<pixels.length;i++){const p=i*4;pixels[i]=((rgba[p]<<24)|(rgba[p+1]<<16)|(rgba[p+2]<<8)|rgba[p+3])>>>0;}return pixels;}
 export function gifInfo(bytes){
   const header=new TextDecoder().decode(bytes.subarray(0,6));
   if(!['GIF87a','GIF89a'].includes(header)||bytes.length<13)throw new Error('不是有效的 GIF 文件');

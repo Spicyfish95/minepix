@@ -272,6 +272,7 @@ export default {
 "动画输出最多 256 帧，请缩小范围或使用非往返方向": "Animation output is limited to 256 frames; narrow the range or avoid a ping-pong direction",
 "导出图像过大，请减少放大倍数或调整范围": "The exported image would be too large; lower the multiplier or narrow the range",
 "GIF 导入最多 256 帧": "GIF import supports up to 256 frames",
+"PNG 序列单边不能超过 4096 像素": "PNG sequence frames cannot exceed 4096 pixels on either side",
 "GIF 图像单边不能超过 4096 像素": "GIF images cannot exceed 4096 pixels on either side",
 "动画导出请使用 桌面版": "Use the desktop app to export animations",
 "导出完成 · ": "Export finished · ",

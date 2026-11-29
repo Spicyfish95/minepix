@@ -14,7 +14,9 @@ export function sequencePlan(source,{order='natural',duration=100,useTiming=true
   return{width,height,name:name.trim(),frames:files.map((file,i)=>({...file,duration:manifest&&useTiming?manifest.frames[i].duration:duration})),tags:manifest&&useTags?validateTags(manifest.tags,files.length):[]};
 }
 export async function decodePngSequence(plan,onProgress=()=>{}){
-  const doc=createDocument(plan.width,plan.height,plan.name),canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});doc.frames=[];doc.tags=plan.tags;
+  const doc={...createDocument(1,1,plan.name),width:plan.width,height:plan.height,frames:[],tags:plan.tags};
+  const canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
   for(const [index,frame]of plan.frames.entries()){
     const image=new Image();await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('PNG 无法解码：'+frame.name));image.src='data:image/png;base64,'+frame.data;});
     if(image.naturalWidth!==plan.width||image.naturalHeight!==plan.height)throw new Error('PNG 解码尺寸不一致：'+frame.name);

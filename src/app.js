@@ -2492,6 +2492,7 @@ async function exportDialog(defaultMode='png'){
     if(['sheet','metadata','sheet-pair'].includes(v.mode))layerPlan();
     const layout=['sheet','metadata','sheet-pair'].includes(v.mode)?(()=>{const m=atlasMetadata(layerPlan().document,indices,{columns:cols,scale,...sheetOptions(form)});return{width:m.size.w,height:m.size.h};})():{width:doc.width*scale,height:doc.height*scale};const w=layout.width,h=layout.height;
     if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
+    if(v.mode==='sequence'&&(w>4096||h>4096))throw new Error('PNG 序列单边不能超过 4096 像素');
     if(v.format==='gif'&&(w>4096||h>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
     if(w>16384||h>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
   });
@@ -2534,6 +2535,7 @@ async function performExport(values,destination){
   const metadata=isSheet?{...atlasMetadata(layers.document,indices,{columns:cols,scale,...sheet}),layerScope:values.layerScope,sourceLayers:layers.sourceLayers}:null;
   const width=metadata?.size.w||doc.width*scale,height=metadata?.size.h||doc.height*scale,animated=['gif','sequence'].includes(mode);
   if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
+  if(values.mode==='sequence'&&(width>4096||height>4096))throw new Error('PNG 序列单边不能超过 4096 像素');
   if(values.format==='gif'&&(width>4096||height>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
   if(width>16384||height>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
   const animationOptions={destination,colors:+values.colors||256,threshold:values.threshold===undefined?127:+values.threshold,alphaMode:values.alphaMode||'threshold',matte:values.matte||'#ffffff',loop:values.repeat==='loop'};
