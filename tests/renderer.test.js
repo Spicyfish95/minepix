@@ -10,6 +10,52 @@ test('局部合成与完整 Alpha 合成逐字节一致',()=>{const d=createDocu
 test('帧缓存命中、层属性变化与 cel 替换正确失效',()=>{const d=createDocument(2,2),cache=new FrameCache();cache.get(d,0);cache.get(d,0);assert.equal(cache.stats.full,1);assert.equal(cache.stats.hits,1);d.layers[0].opacity=50;cache.get(d,0);assert.equal(cache.stats.full,2);d.frames[0].cels[0]=[0xffffffff,0,0,0];assert.deepEqual(cache.get(d,0).rgba,composite(d,0));});
 test('LRU 缓存预算限制与文档切换隔离',()=>{const d=createDocument(4,4),cache=new FrameCache(128);addFrame(d,0);cache.get(d,0);cache.get(d,1);assert.equal(cache.entries.size,1);assert.ok(cache.memoryBytes<=128);const other=createDocument(4,4);other.frames[0].cels[0][0]=0xffffffff;assert.equal(cache.get(other,0).rgba[3],255);});
 
+function displayFrame(cache,doc,index,playback=true){
+ return cache.display(doc,index,entry=>{
+  if(entry.canvasRevision!==entry.revision){
+   entry.canvas=entry.rgba.slice();
+   entry.canvasRevision=entry.revision;
+  }
+  return entry.canvas;
+ },{playback});
+}
+
+test('playback at the exact canvas-only budget reuses every displayed frame',()=>{
+ const doc=createDocument(2,2),cache=new FrameCache(3*16);
+ addFrame(doc,0);addFrame(doc,1);
+ const first=doc.frames.map((_,i)=>displayFrame(cache,doc,i));
+ assert.equal(cache.memoryBytes,cache.budget);
+ assert.ok([...cache.entries.values()].every(entry=>entry.rgba===null));
+ doc.frames.forEach((_,i)=>assert.equal(displayFrame(cache,doc,i),first[i]));
+ assert.deepEqual(cache.stats,{full:3,partial:0,hits:3});
+});
+
+test('a loop larger than the playback budget keeps reusable earlier frames',()=>{
+ const doc=createDocument(2,2),cache=new FrameCache(3*16);
+ for(let i=0;i<3;i++)addFrame(doc,i);
+ for(let pass=0;pass<3;pass++)doc.frames.forEach((_,i)=>displayFrame(cache,doc,i));
+ assert.equal(cache.memoryBytes,cache.budget);
+ assert.deepEqual(cache.stats,{full:8,partial:0,hits:4});
+});
+
+test('invalidating a canvas-only frame updates its surface and editing restores exact RGBA',()=>{
+ const doc=createDocument(2,2),cache=new FrameCache(),rect={x:1,y:1,w:1,h:1};
+ doc.frames[0].cels[0][3]=0x3f70a280;
+ assert.deepEqual(displayFrame(cache,doc,0),composite(doc,0));
+ doc.frames[0].cels[0][3]=0xfa11117f;
+ cache.invalidate(0,rect);
+ const updated=displayFrame(cache,doc,0);
+ assert.deepEqual(updated,composite(doc,0));
+ assert.notEqual(cache.get(doc,0).rgba,updated);
+ assert.deepEqual(cache.get(doc,0).rgba,updated);
+ doc.frames[0].cels[0][3]=0xff0000ff;
+ cache.invalidate(0,rect);
+ assert.deepEqual(displayFrame(cache,doc,0,false),composite(doc,0));
+ assert.equal(cache.stats.partial,1);
+ const other=createDocument(2,2);
+ assert.deepEqual(displayFrame(cache,other,0),composite(other,0));
+});
+
 test('非原点脏区域的嵌套隔离组与独立裁剪参考一致，区域外不被覆盖',()=>{
  const doc=createDocument(9,7);
  doc.frames[0].cels[0]=Array.from({length:63},(_,i)=>i%3?0x4477aaff:0x22334480);
