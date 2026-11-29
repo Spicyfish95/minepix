@@ -252,8 +252,37 @@ fn default_loop() -> bool {
     true
 }
 
+fn check_gif_import_budget(bytes: &[u8]) -> io::Result<()> {
+    let mut options = gif::DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    options.check_frame_consistency(true);
+    let mut decoder = options.read_info(Cursor::new(bytes)).map_err(|error| invalid(&error.to_string()))?;
+    let mut minimum_bytes = 0;
+    let mut count = 0;
+    while let Some(frame) = decoder.next_frame_info().map_err(|error| invalid(&error.to_string()))? {
+        count += 1;
+        if count > 256 {
+            return Err(invalid("GIF 导入最多 256 帧"));
+        }
+        // An opaque rectangle cannot disappear when the composited frame is cropped.
+        if frame.transparent.is_none() {
+            minimum_bytes += u64::from(frame.width) * u64::from(frame.height) * 4;
+            check_gif_pixel_budget(minimum_bytes)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_gif_pixel_budget(bytes: u64) -> io::Result<()> {
+    if bytes >= crate::storage::MAX_FILE_BYTES {
+        return Err(invalid("GIF 解码像素和元数据超过 512 MiB 限制"));
+    }
+    Ok(())
+}
+
 pub(crate) fn decode_gif_transfer(bytes: &[u8]) -> io::Result<Vec<u8>> {
     check_size(bytes.len() as u64)?;
+    check_gif_import_budget(bytes)?;
     let mut options = gif::DecodeOptions::new();
     options.set_color_output(gif::ColorOutput::RGBA);
     options.check_frame_consistency(true);
@@ -312,7 +341,7 @@ pub(crate) fn decode_gif_transfer(bytes: &[u8]) -> io::Result<Vec<u8>> {
         let cropped_height = max_y - min_y;
         let byte_count = cropped_width * cropped_height * 4;
         total += byte_count as u64;
-        check_size(total)?;
+        check_gif_pixel_budget(total)?;
         let mut pixels = Vec::with_capacity(byte_count);
         for y in min_y..max_y {
             let start = (y * width + min_x) * 4;
@@ -1082,6 +1111,26 @@ mod tests {
         assert_eq!(fs::read(&manifest).unwrap(), b"old manifest");
         assert!(blocked.is_dir());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn gif_budget_includes_metadata_for_fully_opaque_frames() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut bytes, 1024, 1024, &[0, 0, 0, 255, 255, 255]).unwrap();
+            let mut frame = gif::Frame {
+                width: 1024,
+                height: 1024,
+                buffer: std::borrow::Cow::Owned(vec![0; 1024 * 1024]),
+                ..Default::default()
+            };
+            frame.make_lzw_pre_encoded();
+            for _ in 0..128 {
+                encoder.write_lzw_pre_encoded_frame(&frame).unwrap();
+            }
+        }
+        let error = check_gif_import_budget(&bytes).unwrap_err();
+        assert!(error.to_string().contains("512 MiB"));
     }
 
     #[test]
