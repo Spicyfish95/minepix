@@ -97,15 +97,15 @@ async fn save_project_packed(
     let previous = packed.target().cloned().unwrap_or_else(|| state.files.lock().unwrap().active.get(window.label()).cloned());
     let target = if previous.is_none() || packed.save_as() {
         let format = packed.default_format();
-        let default = std::path::Path::new(previous.as_deref().unwrap_or(packed.name())).with_extension(format);
+        let default = files::native_path(previous.as_deref().unwrap_or(packed.name())).with_extension(format);
         let mut picker = dialog(&state).add_filter(format, &[format]);
         for extension in ["pix", "aseprite", "ase"] { if extension != format { picker = picker.add_filter(extension, &[extension]); } }
         let Some(chosen) = with_save_target(picker, &default).save_file().await else { return Ok(Value::Null) };
         chosen.path().to_path_buf()
-    } else { PathBuf::from(previous.unwrap()) };
+    } else { files::native_path(&previous.unwrap()) };
     let result = state.files.lock().unwrap().save_packed(window.label(), &target, &packed)
         .map_err(|error| error.to_string())?;
-    state.recovery.lock().unwrap().clear_saved(&target.to_string_lossy())
+    state.recovery.lock().unwrap().clear_saved(&files::path_text(&target))
         .map_err(|error| error.to_string())?;
     Ok(result)
 }
@@ -124,7 +124,7 @@ async fn read_project_packed(
     record: bool,
     state: tauri::State<'_, Backend>,
 ) -> Result<tauri::ipc::Response, String> {
-    state.files.lock().unwrap().read_project_transfer(std::path::Path::new(&file_path), record)
+    state.files.lock().unwrap().read_project_transfer(&files::native_path(&file_path), record)
         .map(tauri::ipc::Response::new).map_err(|error| error.to_string())
 }
 
@@ -207,7 +207,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             }
         }
         "clipboardImages" => screen_capture::clipboard(),
-        "readReference" => files::read_reference(std::path::Path::new(text(&args, 0))).map_err(io_error),
+        "readReference" => files::read_reference(&files::native_path(text(&args, 0))).map_err(io_error),
         "saveReference" => {
             use base64::Engine;
             let bytes = base64::engine::general_purpose::STANDARD.decode(text(&args, 0)).map_err(|error| error.to_string())?;
@@ -215,7 +215,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             let name = std::path::Path::new(text(&args, 1)).file_stem().unwrap_or_default().to_string_lossy();
             let Some(chosen) = dialog(&state).add_filter("Reference image", &[extension]).set_file_name(format!("{name}.{extension}")).save_file().await else { return Ok(Value::Null) };
             storage::write_atomic(chosen.path(), &bytes).map_err(io_error)?;
-            Ok(json!({"sourcePath":chosen.path()}))
+            Ok(json!({"sourcePath":files::path_text(chosen.path())}))
         }
         "editorInfo" => Ok(json!({"id": window.label(), "detached": window.label() != "main"})),
         "editorReady" => {
@@ -408,7 +408,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             .files
             .lock()
             .unwrap()
-            .open_for_transfer(std::path::Path::new(text(&args, 0)))
+            .open_for_transfer(&files::native_path(text(&args, 0)))
             .map_err(io_error),
         "open" | "openKeymap" | "openPalette" => {
             let mode = text(&args, 0);
@@ -484,30 +484,30 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             let options = args.first().ok_or("缺少保存选项")?;
             let previous = options["filePath"].as_str();
             let target = if previous.is_some() && options["saveAs"] != true {
-                PathBuf::from(previous.unwrap())
+                files::native_path(previous.unwrap())
             } else {
                 let format = options["defaultFormat"].as_str().filter(|value| document_save::FORMATS.contains(value)).unwrap_or("pix");
                 let name = previous.or_else(|| options["name"].as_str()).unwrap_or("untitled");
-                let default = std::path::Path::new(name).with_extension(format);
+                let default = files::native_path(name).with_extension(format);
                 let mut picker = dialog(&state).add_filter(format, &[format]);
                 for extension in document_save::FORMATS { if *extension != format { picker = picker.add_filter(*extension, &[*extension]); } }
                 let Some(chosen) = with_save_target(picker, &default).save_file().await else { return Ok(Value::Null) };
                 chosen.path().to_path_buf()
             };
             let format = document_save::format(&target).map_err(io_error)?;
-            Ok(json!({"filePath":target,"format":format}))
+            Ok(json!({"filePath":files::path_text(&target),"format":format}))
         }
         "saveImageProject" => {
             use base64::Engine;
             let options = args.first().ok_or("缺少图像保存选项")?;
-            let target = PathBuf::from(options["filePath"].as_str().ok_or("缺少图像保存路径")?);
+            let target = files::native_path(options["filePath"].as_str().ok_or("缺少图像保存路径")?);
             let bytes=if let Some(bytes)=payloads.first(){bytes.clone()}else{
                 let encoded = options["data"].as_str().ok_or("缺少图像数据")?;
                 if options["binary"] == false { encoded.as_bytes().to_vec() }
                 else { base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|error| error.to_string())? }
             };
             let result = state.files.lock().unwrap().save_image(window.label(), &target, &bytes).map_err(io_error)?;
-            state.recovery.lock().unwrap().clear_saved(&target.to_string_lossy()).map_err(io_error)?;
+            state.recovery.lock().unwrap().clear_saved(&files::path_text(&target)).map_err(io_error)?;
             Ok(result)
         }
         "saveProject" => {
@@ -542,19 +542,14 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 };
                 chosen.path().to_path_buf()
             } else {
-                PathBuf::from(previous.unwrap())
+                files::native_path(&previous.unwrap())
             };
-            let result = state
-                .files
-                .lock()
-                .unwrap()
-                .save_project(window.label(), &target, data)
-                .map_err(io_error)?;
+            let result = state.files.lock().unwrap().save_project(window.label(), &target, data).map_err(io_error)?;
             state
                 .recovery
                 .lock()
                 .unwrap()
-                .clear_saved(&target.to_string_lossy())
+                .clear_saved(&files::path_text(&target))
                 .map_err(io_error)?;
             Ok(result)
         }
@@ -841,7 +836,7 @@ fn recovery_load(
 
 pub fn run() {
     let mut context = tauri::generate_context!();
-    if let Some(endpoint) = updater::validation_endpoint(&std::env::args().collect::<Vec<_>>())
+    if let Some(endpoint) = updater::validation_endpoint(&std::env::args_os().filter_map(|arg| arg.into_string().ok()).collect::<Vec<_>>())
         .expect("更新验证参数无效")
     {
         let config = context.config_mut().plugins.0.get_mut("updater").unwrap();

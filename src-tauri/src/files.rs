@@ -39,7 +39,7 @@ pub fn basename(path: &Path) -> String {
         .into_owned()
 }
 
-fn key(path: &str) -> String {
+pub(crate) fn key(path: &str) -> String {
     if cfg!(windows) {
         path.to_lowercase().replace('/', "\\")
     } else {
@@ -47,29 +47,41 @@ fn key(path: &str) -> String {
     }
 }
 
-pub fn launch_paths(arguments: &[String], cwd: &Path) -> Vec<PathBuf> {
+pub(crate) fn path_text(path: &Path) -> String {
+    if cfg!(unix) && path.to_str().is_none() {
+        return tauri::Url::from_file_path(path).expect("native file path must be absolute").to_string();
+    }
+    path.to_string_lossy().trim_start_matches("\\\\?\\").to_owned()
+}
+
+pub(crate) fn native_path(text: &str) -> PathBuf {
+    if text.starts_with("file://")
+        && let Ok(url) = tauri::Url::parse(text)
+        && let Ok(path) = url.to_file_path()
+    {
+        return path;
+    }
+    PathBuf::from(text)
+}
+
+pub fn launch_paths<T: AsRef<std::ffi::OsStr>>(arguments: &[T], cwd: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
-    arguments
-        .iter()
-        .skip(1)
-        .filter(|arg| !arg.starts_with('-'))
-        .filter_map(|arg| {
-            let path = if arg.starts_with("file://") {
-                tauri::Url::parse(arg).ok()?.to_file_path().ok()?
-            } else {
-                cwd.join(arg)
-            };
-            let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-            if ![
-                "pix", "json", "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "ico", "ase", "aseprite",
-            ]
-            .contains(&extension.as_str())
-            {
-                return None;
-            }
-            seen.insert(key(&path.to_string_lossy())).then_some(path)
-        })
-        .collect()
+    arguments.iter().skip(1).filter_map(|arg| {
+        let arg = arg.as_ref();
+        if arg.as_encoded_bytes().starts_with(b"-") {
+            return None;
+        }
+        let path = match arg.to_str() {
+            Some(text) if text.starts_with("file://") => tauri::Url::parse(text).ok()?.to_file_path().ok()?,
+            _ => cwd.join(arg),
+        };
+        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        if !["pix", "json", "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "ico", "ase", "aseprite"]
+            .contains(&extension.as_str()) {
+            return None;
+        }
+        seen.insert(key(&path_text(&path))).then_some(path)
+    }).collect()
 }
 
 pub fn decode_bytes(name: &str, bytes: &[u8], file_path: Option<&str>) -> io::Result<Value> {
@@ -113,7 +125,7 @@ pub fn decode_bytes(name: &str, bytes: &[u8], file_path: Option<&str>) -> io::Re
 }
 
 pub fn read_reference(path: &Path) -> io::Result<Value> {
-    let text = path.to_string_lossy();
+    let text = path_text(path);
     let file = decode_bytes(&basename(path), &read_file(path)?, Some(&text))?;
     if file["mime"].as_str().is_none() { return Err(error("参考文件必须是图片")); }
     Ok(file)
@@ -129,7 +141,7 @@ impl Files {
             Vec::new()
         };
         let startup = launch_paths(
-            &std::env::args().collect::<Vec<_>>(),
+            &std::env::args_os().collect::<Vec<_>>(),
             &std::env::current_dir()?,
         );
         Ok(Self {
@@ -164,10 +176,7 @@ impl Files {
     pub fn add_recent(&mut self, path: &Path) -> io::Result<()> {
         let path = fs::canonicalize(path)?;
         // canonicalize on Windows returns a verbatim prefix; keep UI paths conventional.
-        let text = path
-            .to_string_lossy()
-            .trim_start_matches("\\\\?\\")
-            .to_owned();
+        let text = path_text(&path);
         self.recent.retain(|entry| key(&entry.path) != key(&text));
         self.recent.insert(
             0,
@@ -184,15 +193,16 @@ impl Files {
 
     pub fn recent(&mut self) -> io::Result<Vec<RecentFile>> {
         self.recent.retain(|entry| {
-            Path::new(&entry.path).is_file()
-                && Path::new(&entry.path)
+            let path = native_path(&entry.path);
+            path.is_file()
+                && path
                     .extension()
                     .is_some_and(|value| crate::document_save::FORMATS.iter().any(|extension| value.eq_ignore_ascii_case(extension)))
         });
         self.persist_recent()?;
         let mut entries = self.recent.clone();
         for entry in &mut entries {
-            let metadata = fs::metadata(&entry.path)?;
+            let metadata = fs::metadata(native_path(&entry.path))?;
             let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(|e| error(&e.to_string()))?;
             entry.file_stamp = Some(format!("{}:{}", metadata.len(), modified.as_nanos()));
         }
@@ -215,7 +225,7 @@ impl Files {
         let entry = self.recent()?.into_iter()
             .find(|entry| key(&entry.path) == key(path))
             .ok_or_else(|| error("最近文件条目已失效"))?;
-        self.open_for_transfer(Path::new(&entry.path))
+        self.open_for_transfer(&native_path(&entry.path))
     }
 
     pub fn open_for_transfer(&mut self, path: &Path) -> io::Result<Value> {
@@ -230,7 +240,7 @@ impl Files {
             return self.open(path);
         }
         let path = fs::canonicalize(path)?;
-        let text = path.to_string_lossy().trim_start_matches("\\\\?\\").to_owned();
+        let text = path_text(&path);
         Ok(json!({"type":if ase {"aseprite"} else {"project"},"name":basename(&path),"filePath":text,"rawProject":true}))
     }
 
@@ -241,7 +251,7 @@ impl Files {
             crate::aseprite::decode_transfer(&source, &basename(&path))?
         } else { crate::project::read_transfer(&source)? };
         if record {
-            let text = path.to_string_lossy().trim_start_matches("\\\\?\\").to_owned();
+            let text = path_text(&path);
             self.selected.insert(text);
             self.add_recent(&path)?;
         }
@@ -261,10 +271,7 @@ impl Files {
                 crate::formats::read_sheet_manifest(&path)
             };
         }
-        let text = path
-            .to_string_lossy()
-            .trim_start_matches("\\\\?\\")
-            .to_owned();
+        let text = path_text(&path);
         let value = decode_bytes(&basename(&path), &read_file(&path)?, Some(&text))?;
         if value["type"] == "project" || value["type"] == "aseprite" {
             self.selected.insert(text);
@@ -336,7 +343,7 @@ impl Files {
 
     fn save_encoded(&mut self, window: &str, target: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
         write_atomic(target, bytes)?;
-        let text = target.to_string_lossy().into_owned();
+        let text = path_text(target);
         self.active.insert(window.into(), text.clone());
         self.selected.insert(text.clone());
         self.add_recent(target)?;
@@ -644,6 +651,27 @@ mod tests {
         fs::write(root.path().join("old.pix"), b"{\"format\":\"pixel-studio\"}").unwrap();
         assert!(files.open(&root.path().join("old.pix")).is_err());
     }
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_projects_roundtrip_through_launch_and_recent_paths() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let filename = std::ffi::OsStr::from_bytes(b"legacy-\xff.pix");
+        let target = root.path().join(filename);
+        let doc = json!({"format":"pixel-studio","frames":[]});
+        fs::write(&target, crate::project::encode(&doc).unwrap()).unwrap();
+        let args = ["minepix".as_ref(), filename];
+        assert_eq!(launch_paths(&args, root.path()), [target.clone()]);
+        let text = path_text(&target);
+        assert!(text.ends_with("legacy-%FF.pix"));
+        assert_eq!(native_path(&text), target);
+        let mut files = Files::new(root.path().join("settings")).unwrap();
+        files.read_project_transfer(&native_path(&text), true).unwrap();
+        assert_eq!(files.recent().unwrap()[0].path, text);
+        assert_eq!(files.open_recent(&text).unwrap()["filePath"], text);
+    }
+
     #[test]
     fn launch_paths_resolve_and_filter_arguments() {
         let root = tempfile::tempdir().unwrap();

@@ -4,7 +4,7 @@ use std::{io, path::Path};
 pub const REPOSITORY: &str = "https://github.com/Spicyfish95/minepix";
 
 pub fn input_audit_enabled() -> bool {
-    std::env::args().any(|argument| argument == "--input-audit")
+    std::env::args_os().any(|argument| argument == "--input-audit")
 }
 
 pub fn record(root: &Path, enabled: bool, record: &Value, displays: Value) -> io::Result<Value> {
