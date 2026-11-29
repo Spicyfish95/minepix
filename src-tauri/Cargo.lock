@@ -2222,6 +2222,7 @@ dependencies = [
  "uuid",
  "webview2-com",
  "windows",
+ "xattr",
 ]
 
 [[package]]

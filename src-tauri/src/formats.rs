@@ -575,9 +575,9 @@ fn replace_folder_files(
             let staged = incoming.join(name);
             write_atomic(&staged, data)?;
             #[cfg(unix)]
-            if let Ok(metadata) = fs::metadata(target) {
+            {
                 let file = fs::File::open(&staged)?;
-                file.set_permissions(metadata.permissions())?;
+                crate::storage::preserve_permissions(&file, &target)?;
                 file.sync_all()?;
             }
         }

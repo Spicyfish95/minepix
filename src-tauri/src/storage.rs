@@ -31,6 +31,31 @@ pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
 
 use std::io::Read;
 
+#[cfg(unix)]
+pub(crate) fn preserve_permissions(file: &File, target: &Path) -> io::Result<()> {
+    match fs::metadata(target) {
+        Ok(metadata) => file.set_permissions(metadata.permissions())?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use xattr::FileExt;
+        const ACL: &str = "system.posix_acl_access";
+        match xattr::get_deref(target, ACL) {
+            Ok(Some(value)) => file.set_xattr(ACL, &value)?,
+            Ok(None) => {
+                if file.get_xattr(ACL)?.is_some() {
+                    file.remove_xattr(ACL)?;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 pub(crate) struct AtomicOutput {
     target: PathBuf,
     directory: PathBuf,
@@ -66,11 +91,7 @@ impl AtomicOutput {
     fn commit_checked(self, file: File, check: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         check_size(file.metadata()?.len())?;
         #[cfg(unix)]
-        match fs::metadata(&self.target) {
-            Ok(metadata) => file.set_permissions(metadata.permissions())?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+        preserve_permissions(&file, &self.target)?;
         file.sync_all()?;
         drop(file);
         check(&self.target)?;
