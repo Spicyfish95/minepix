@@ -2279,6 +2279,12 @@ function updatePreviewLayout(){
  const key=documentId+'|'+metrics.entry.layer.id+'|'+metrics.width+'x'+metrics.height;
  if(ui.fitKey!==key){ui.fitKey=key;fitPreviewView();}else placePreviewNode();
 }
+let pendingReferenceOperations=0;
+async function withReferenceOperation(run){
+ if(documentTransfer)throw new Error('请等待文档窗口交接完成');
+ pendingReferenceOperations++;
+ try{return await run();}finally{pendingReferenceOperations--;}
+}
 function boardConfirm(panel,title,text){
   const dom=panel.ownerDocument,dlg=dom.createElement('dialog'),form=dom.createElement('form'),heading=dom.createElement('h2'),body=dom.createElement('p'),actions=dom.createElement('div'),cancel=dom.createElement('button'),ok=dom.createElement('button');
   dlg.className='reference-dialog';form.method='dialog';heading.textContent=title;body.textContent=text;
@@ -2292,9 +2298,11 @@ function boardConfirm(panel,title,text){
 async function deleteBoardItem(id,confirm=true){
   const panel=boardPanel(),item=boardItems().find(reference=>reference.id===id);
   if(!panel||!item)return;
+  return withReferenceOperation(async()=>{
   if(confirm&&!await boardConfirm(panel,'删除参考图','将从参考面板移除「'+item.name+'」。参考图不参与合成与导出，作品像素不受影响。'))return;
   boardForget(removeReference(doc,id));
   boardChanged('已删除参考图 '+item.name);
+  });
 }
 function reorderBoardItem(id,direction){reorderReference(doc,id,direction);boardChanged('已调整参考图层次');}
 function resetBoardItem(id){resetReferencePosition(doc,id);boardChanged('已重置参考图位置与缩放');}
@@ -2314,12 +2322,12 @@ function openBoardMenu(x,y,id){
 }
 async function relinkBoardItem(id){
  const targetId=documentId;
- try{const files=await window.desktop.open('reference');if(!files?.length)return;
+ try{await withReferenceOperation(async()=>{const files=await window.desktop.open('reference');if(!files?.length)return;
  const image=await window.desktop.readReference(files[0].sourcePath);
  const state=targetId===documentId?null:documentTabs.get(targetId),target=state?.doc||(targetId===documentId?doc:null),item=target?.references?.find(item=>item.id===id);if(!item)return;
  boardForget(item);Object.assign(item,image,{path:files[0].sourcePath});delete item.missing;
  if(state){state.boardRevision++;state.dirty=true;renderDocumentTabs();void flushRecovery(state);}else boardChanged('已重新定位参考图');
- }catch(error){showError('重新定位失败：'+error.message);}
+ });}catch(error){showError('重新定位失败：'+error.message);}
 }
 async function decodeBoardPng(base64,mime='image/png'){
   const panel=boardPanel(),dom=panel.ownerDocument,win=dom.defaultView,image=new win.Image();
@@ -2357,15 +2365,17 @@ async function importBoardImages(files,targetId){
 async function referenceBoardImport(){
   if(!window.desktop)return boardMessage('参考图片导入请使用桌面版');
   const targetId=referenceImportTarget();
-  try{await importBoardImages(await window.desktop.open('reference'),targetId);}catch(error){boardMessage('参考图片导入失败：'+error.message);}
+  try{await withReferenceOperation(async()=>importBoardImages(await window.desktop.open('reference'),targetId));}catch(error){boardMessage('参考图片导入失败：'+error.message);}
 }
 async function dropReferenceFiles(files,open=file=>window.desktop.openDroppedFile(file)){
+  try{await withReferenceOperation(async()=>{
   let targetId=referenceImportTarget();
   for(const file of files)try{
     const opened=await open(file);
     targetId=ensureReferenceDocument(targetId);
     await addBoardImage(opened.data,opened.name,opened.mime,targetId,opened.sourcePath);
   }catch(error){boardMessage('参考图片导入失败：'+error.message);}
+  });}catch(error){boardMessage('参考图片导入失败：'+error.message);}
 }
 function fitBoardContent(){
   const panel=boardPanel(),viewport=panel?.querySelector('.reference-viewport');if(!viewport)return;
@@ -2378,10 +2388,12 @@ function fitBoardContent(){
 async function clearBoard(){
   const panel=boardPanel();if(!panel)return;
   if(!boardItems().length)return boardMessage('参考面板没有图片');
+  return withReferenceOperation(async()=>{
   if(!await boardConfirm(panel,'清空参考面板','将移除面板中的全部参考图片。参考图不参与合成与导出，作品像素不受影响。'))return;
   for(const item of boardItems())boardForget(item);
   doc.references=[];
   boardChanged('已清空参考面板');
+  });
 }
 function previewView(){let view=PREVIEW_VIEWS.get(documentId);if(!view){view={zoom:1,x:12,y:12};PREVIEW_VIEWS.set(documentId,view);}return view;}
 function setPreviewView(view){PREVIEW_VIEWS.set(documentId,view);placePreviewNode();}
@@ -2980,7 +2992,7 @@ initI18n();initContextUI();renderPaletteLibrary();syncRemapButton();colorAdjustm
 if(window.desktop){
  installReferencePaste({
   onUI,panel:boardPanel,readImages:()=>window.desktop.clipboardImages(),captureTarget:referenceImportTarget,
-  nativePaste:window.desktop.nativeReferencePaste,
+  nativePaste:window.desktop.nativeReferencePaste,withOperation:withReferenceOperation,
   blocked:()=>busy||!!gesture||!!shapeSession||!!celGesture||$('modal').open,
   importImages:importBoardImages,
   onError:error=>showError('参考图片粘贴失败：'+error.message)
@@ -3013,6 +3025,7 @@ window.desktop?.onDocumentRequest(async(operation,data)=>{
  if(operation==='remove') {
   if(!documentTransfer||documentTransfer!==data.transfer)throw new Error('文档交接已结束');
  } else if(documentTransfer)throw new Error('请等待文档窗口交接完成');
+ if((operation==='take'||operation==='take-all')&&pendingReferenceOperations)throw new Error('请等待参考图操作完成后再交接文档');
  if(operation==='take-all'){if($('modal').open){$('modal').close('cancel');await new Promise(resolve=>setTimeout(resolve,0));}resetInteraction('关闭独立窗口');}
  if(operation!=='remove'&&(busy||gesture||shapeSession||celGesture||$('modal').open||projectSaves.size&&operation!=='close-check'))throw new Error('请先完成文档中的当前操作或等待保存完成');
  documentTabs.save(captureDocumentState());

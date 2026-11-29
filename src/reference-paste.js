@@ -11,12 +11,12 @@ async function readPastedImages(files){
  return images;
 }
 
-export function installReferencePaste({onUI,panel,readImages,importImages,captureTarget=()=>null,blocked=()=>false,onError,nativePaste=false}){
+export function installReferencePaste({onUI,panel,readImages,importImages,captureTarget=()=>null,blocked=()=>false,onError,nativePaste=false,withOperation=run=>run()}){
  let hovered=null,pasting=false;
  const overReference=event=>hovered&&hovered===panel()&&!hovered.hidden&&hovered.ownerDocument===event.target.ownerDocument&&!isTextTarget(event.target)&&!blocked();
  async function paste(read){
   pasting=true;
-  try{const target=captureTarget(),images=await read();if(images.length)await importImages(images,target);}
+  try{await withOperation(async()=>{const target=captureTarget(),images=await read();if(images.length)await importImages(images,target);});}
   catch(error){onError(error);}
   finally{pasting=false;}
  }

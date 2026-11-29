@@ -23,7 +23,10 @@ function editor(){
  context.changed=()=>context.setDirty(context.history.revision!==context.saved||context.boardDirty());
  context.boardItems=()=>context.doc.references||[];
  context.window={desktop:{setDirty:()=>{},activateDocument:()=>{}}};
+ context.documentTransfer=null;
  vm.createContext(context);
+ vm.runInContext(section('let pendingReferenceOperations=','function boardConfirm('),context);
+
  vm.runInContext(source.match(/^function boardChanged\(.*$/m)[0]+'\n'+section('async function saveProject(','// ── 参考面板')+'\n'+section('function startBoardPointer(','// ── 地形预览')+'\n'+section('async function addBoardImage(','async function referenceBoardImport('),context);
  return context;
 }
