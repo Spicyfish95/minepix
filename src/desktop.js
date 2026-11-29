@@ -209,6 +209,7 @@ export async function initializeDesktop(){
  document.addEventListener('pointerdown',event=>{
   if(event.button===0&&event.target.closest('.window-drag-space,.window-caption'))void current.startDragging();
  });
- bridge.inputAudit=(await bridge.appInfo()).inputAudit;
+ const {inputAudit,screenCaptureSupported}=await bridge.appInfo();
+ Object.assign(bridge,{inputAudit,screenCaptureSupported});
  window.desktop=bridge;
 }

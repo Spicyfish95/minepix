@@ -48,9 +48,9 @@ Compressed binary **PIX** projects retain layers, frames, palettes and reference
 
 ### Capture and collect references
 
-Hold `Alt` to pick a screen color even when MinePix is in the background and the pointer is already outside its window. Click with the eyedropper cursor to sample, or release Alt or press Esc to cancel.
+On Windows, hold `Alt` to pick a screen color even when MinePix is in the background and the pointer is already outside its window. Click with the eyedropper cursor to sample, or release Alt or press Esc to cancel.
 
-Press `Ctrl+1` to enter capture mode on the monitor under the pointer. Drag a selection, then double-click inside it or press Enter to copy; double-click before selecting to capture the full monitor. Hover over the reference panel and press `Ctrl+V` to import clipboard images. Detached reference, preview and terrain preview windows can be pinned on top.
+On Windows, press `Ctrl+1` to enter capture mode on the monitor under the pointer. Drag a selection, then double-click inside it or press Enter to copy. Double-click before selecting to capture the full monitor. Linux disables screen capture and global screen color picking. The canvas eyedropper and Alt color picking on the canvas are available. Hover over the reference panel and press `Ctrl+V` to import clipboard images. Detached reference, preview and terrain preview windows can be pinned on top.
 
 ## Drawing and animation tools
 

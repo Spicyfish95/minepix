@@ -194,7 +194,7 @@ async function toTilesetDialog(){
 // 命令可用性：替换颜色需要可编辑的像素层；图像大小在播放时不可用；网格设置始终可用。
 function commandStates(){
   const layer=doc.layers[li],canEdit=!playing&&!busy,canEditPixels=canEdit&&!isGroup(layer)&&!isReference(layer)&&!layerState(doc,li).locked&&layerState(doc,li).visible;
-  return {...menuAvailability({hasDocument:documentTabs.items.length>0,hasTileset:doc.layers.some(isTileset),canEdit,canEditPixels,hasSelection:!!selection,hasPreviousSelection:!!previousSelection,hasCelRange:!!celRange,hasCelClipboard:!!celClipboard,hasClipboard:!!clipboard,hasClosed:closedDocuments.length>0,canUndo:history.undoStack.length>0,canRedo:history.redoStack.length>0,frameCount:doc.frames.length,frameIndex:fi,layerCount:doc.layers.length,layerIndex:li,hasTags:!!doc.tags?.length,hasSavedPath:!!filePath,hasExport:!!window.desktop&&!!lastProjectExport(localStorage,filePath,documentId)}),'delete-active-slice':documentTabs.items.length>0&&canEdit&&visibleSlices().some(slice=>slice.id===activeSliceId),'clear-slices':documentTabs.items.length>0&&canEdit&&doc.slices.length>0};
+  return {...menuAvailability({hasDocument:documentTabs.items.length>0,hasTileset:doc.layers.some(isTileset),screenCaptureSupported:window.desktop?.screenCaptureSupported,canEdit,canEditPixels,hasSelection:!!selection,hasPreviousSelection:!!previousSelection,hasCelRange:!!celRange,hasCelClipboard:!!celClipboard,hasClipboard:!!clipboard,hasClosed:closedDocuments.length>0,canUndo:history.undoStack.length>0,canRedo:history.redoStack.length>0,frameCount:doc.frames.length,frameIndex:fi,layerCount:doc.layers.length,layerIndex:li,hasTags:!!doc.tags?.length,hasSavedPath:!!filePath,hasExport:!!window.desktop&&!!lastProjectExport(localStorage,filePath,documentId)}),'delete-active-slice':documentTabs.items.length>0&&canEdit&&visibleSlices().some(slice=>slice.id===activeSliceId),'clear-slices':documentTabs.items.length>0&&canEdit&&doc.slices.length>0};
 }
 // 合并按钮按当前图层类型切换文案与行为：像素层转为图集，图集层转回像素。
 function syncTilesetToggle(){
@@ -364,7 +364,7 @@ function snapshotPaletteGesture(){return modeOf(doc)==='indexed'?snapshotDocumen
 function beginColorPick(event,node){gesture={kind:'eyedropper',pointerId:event.pointerId,node,oldSelection:selection,foreground:color,colorIndex,...(paletteTargetIndex()!==null?{before:snapshotPaletteGesture()}:{})};node.setPointerCapture(event.pointerId);}
 let screenColorPicking=false;
 async function pickScreenColor(){
- if(screenColorPicking||busy||gesture||shapeSession||!window.desktop||!documentTabs.items.length||$('modal').open)return;
+ if(screenColorPicking||busy||gesture||shapeSession||!window.desktop?.screenCaptureSupported||!documentTabs.items.length||$('modal').open)return;
  screenColorPicking=true;
  const target=documentId,index=paletteTargetIndex(),before=index!==null?snapshotPaletteGesture():null,foreground={color,index:colorIndex};
  try{
@@ -2689,7 +2689,7 @@ async function sliceDialog(){
 }
 const help=createHelp({desktop:window.desktop,modal,message,report:error=>showError(error.message)});
 const actions={
- screenshot:()=>window.desktop?.captureScreen(),
+ screenshot:()=>window.desktop?.screenCaptureSupported&&window.desktop.captureScreen(),
  'help-guide':()=>help.guide(),'about':()=>help.about(),'check-updates':()=>help.check(),
   'close-document':()=>closeDocumentTab(),'reopen-document':reopenDocument,'recent-files':recentDialog,
   ...Object.fromEntries(['ellipse','lasso','polygon','wand'].map(kind=>['selection-'+kind,()=>{$('selection-kind').value=kind;setTool('select');}])),
@@ -2857,7 +2857,9 @@ onUI('keydown',e=>{
   if(e.key==='Alt')e.preventDefault();
   modifiers.alt=e.altKey;modifiers.shift=e.shiftKey;
   if(holdActionFor(e,keymap)==='grid-select'&&tool==='select'){e.preventDefault();modifiers.grid=true;syncInteraction();return;}
-  const match=resolveShortcut(e,keymap);if(!match){if(e.key==='Shift')drawOverlay();else syncInteraction();return;}e.preventDefault();
+  const match=resolveShortcut(e,keymap);if(!match){if(e.key==='Shift')drawOverlay();else syncInteraction();return;}
+  if(match.action==='screenshot'&&!window.desktop?.screenCaptureSupported)return;
+  e.preventDefault();
   if(busy)return;
   if(match.action==='space'){space=true;syncInteraction();return;}
   if(match.action==='cancel'){const selecting=gesture?.kind==='select'||shapeSession?.kind==='select';pendingTool=null;finishGesture(true);cancelShapeSession();if(!selecting){if(selection)previousSelection=selection;selection=null;}stop();render();return;}
@@ -2872,7 +2874,10 @@ onUI('keydown',e=>{
   const repeatable=['zoom-in','zoom-out','previous','next','undo','redo'];
   if(!e.repeat||repeatable.includes(match.action))dispatch(match.action);
 });
-onUI('pointerout',event=>{if(!event.relatedTarget&&event.altKey&&!event.buttons&&!isTextTarget(event.target))void pickScreenColor();});
+if(window.desktop?.screenCaptureSupported){
+ onUI('pointerout',event=>{if(!event.relatedTarget&&event.altKey&&!event.buttons&&!isTextTarget(event.target))void pickScreenColor();});
+ window.desktop.onScreenColorRequest(()=>void pickScreenColor());
+}
 onUI('keyup',e=>{
   if(screenColorPicking&&e.key==='Alt')void window.desktop.cancelScreenColor();
   if(e.key==='Alt'&&!isTextTarget(e.target)&&!$('modal').open)e.preventDefault();
@@ -2921,7 +2926,6 @@ $('layer-blend').replaceChildren(...BLEND_MODES.map(([id,name])=>new Option(name
 $('layer-blend').onchange=()=>{const value=$('layer-blend').value;mutateMetadata(()=>{if(value==='normal')delete doc.layers[li].blendMode;else{doc.layers[li].blendMode=value;doc.requiredFeatures=[...new Set([...doc.requiredFeatures,'layer-blending'])];}},'已更改图层混合模式');};
 initI18n();initContextUI();renderPaletteLibrary();syncRemapButton();colorAdjustments=initColorAdjustments({onPreview:value=>{const index=paletteTargetIndex();if(index!==null)previewPaletteColor(index,value);else setColor(value);},onCommit:value=>{const index=paletteTargetIndex();if(index!==null)commitPaletteColor(index,value);else setColor(value);}});uiAll('input[type=checkbox]').forEach(input=>input.setAttribute('role','switch'));window.chromeReady=initWindowChrome();void help.start();for(const key of ['grid','symmetry'])$(key).checked=!!JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}')[key];$('selection-kind').addEventListener('change',()=>{syncToolSlots();syncContextUI();syncInteraction();});decorateInterface();initVisualWorkspace();initToolbarControls({getBrush:()=>({size:brush,...clone(brushSettings)}),applyBrush:applyBrushPreset});syncGridLabel();syncGridGuideLabel();initPaletteEditing();initPaletteSizeMenu();refreshKeymapLabels();initTheme();window.workspaceLayout=initWorkspaceLayout({canShowPanel:id=>panelAvailable(id,{hasDocument:documentTabs.items.length>0,hasTileset:doc.layers.some(isTileset)})});initReferenceBoard();tilesetPanel=initTilesetPanel({panel:$('tileset-panel'),getDocument:()=>doc,mutate,message});updateBrushControls();syncTextControls();renderColors();$('theme-toggle').addEventListener('click',drawOverlay);setTool('pencil');enterEmptyState();fit();initFormLayout();
 if(window.desktop){
- window.desktop.onScreenColorRequest(()=>void pickScreenColor());
  installReferencePaste({
   onUI,panel:boardPanel,readImages:()=>window.desktop.clipboardImages(),captureTarget:referenceImportTarget,
   blocked:()=>busy||!!gesture||!!shapeSession||!!celGesture||$('modal').open,

@@ -6,6 +6,7 @@ export const panelAvailable=(id,{hasDocument,hasTileset})=>!['tileset','terrain-
 export function menuAvailability(state){
  const {hasDocument,canEdit,canEditPixels,hasSelection,hasPreviousSelection,hasCelRange,hasCelClipboard,hasClipboard,hasClosed,canUndo,canRedo,frameCount,frameIndex,layerCount,layerIndex,hasTags,hasSavedPath}=state;
  const enabled=Object.fromEntries(projectCommands.map(id=>[id,hasDocument]));
+ enabled.screenshot=!!state.screenCaptureSupported;
  for(const id of ['tileset','terrain-preview'])enabled['panel-'+id]=panelAvailable(id,state);
  for(const id of editingCommands)enabled[id]=hasDocument&&canEdit;
  enabled['quick-export']=hasDocument&&canEdit&&!!state.hasExport;

@@ -1,5 +1,11 @@
 # 开发与验证
 
+## Linux 启动兼容性与交互性能修复
+
+定向验证英文和中文界面启动、通知插件权限、Linux 截图菜单与快捷键禁用及画布吸管保留。性能验证覆盖循环播放缓存容量、超容量后的保留策略、脏区与窗口切换，以及大蒙版选区边界和重复绘制。运行相关 Node 测试、前端生产构建及资源检查，并在 Linux WebKitGTK 桌面会话验证启动和绘制。
+
+Node 102 项、Rust 通知与屏幕操作 10 项、生产构建、资源及仓库检查通过。Linux Wayland / WebKitGTK 2.54.3 原生验证 19 项通过，并以嵌入生产前端的程序复验中英文启动、示例项目读取、通知权限查询和截图菜单。1024×1024、9 帧、4 层样本（上方 3 层使用正片叠底）预热后连续 72 次读取全部命中，帧缓存计入 36 MiB。1024×1024 蒙版首次绘制生成四条合并边界，随后 30 次重绘均复用路径。本轮覆盖 Linux Wayland，Windows 桌面和 X11 待实机复验。
+
 ## 2.0.13 发布准备范围
 
 `minepix-v2.0.12` 标签工作流（运行 `45340571745`）在 Windows 与 Linux 的 `Frontend and backend regression` 步骤均因 `tests/linux-packaging.test.js` 调用 `verifyLinuxRelease` 时读取全局 `process.env.GITHUB_REF` 与夹具版本 `2.0.11` 冲突而失败，未创建或修改 2.0.12 Release 及 `tauri-latest` 频道。现已为 `verifyLinuxRelease` 增加 `githubRef` 可选参数并在测试中显式隔离（补充不匹配标签拒绝断言，提交 `70b929d`），保留已推送的 `minepix-v2.0.12` 标签不移动，将版本同步升级至 `2.0.13` 并把 `CHANGELOG.md` 合并章节调整为 `2.0.13`。本地在模拟 `GITHUB_REF=refs/tags/minepix-v2.0.13` 环境下复验发布与 Linux 打包相关 Node 34 项、Rust `--locked` 后端单元测试 97 项、前端生产构建及资源／仓库检查后，推送 `main` 与 `minepix-v2.0.13` 标签触发双平台构建、签名校验与发布。
