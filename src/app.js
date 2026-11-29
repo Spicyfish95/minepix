@@ -50,7 +50,7 @@ import {DocumentStore} from './document-manager.js';
 import {INPUT_KEY,DEFAULT_INPUT,loadInput,validateInput,pointerTool,wheelIntent} from './input-preferences.js';
 import {asepriteKeymap,selectionOperationFor,holdActionFor,releasedHoldActionFor,KEYMAP_KEY,defaultKeymap,loadKeymap,resolveShortcut} from './keymap-manager.js';
 import {validateSlices,sliceAtFrame,sliceKeys,setSliceKey,deleteSliceKey} from './slices.js';
-import { atlasMetadata, drawAtlasFrame } from './formats/atlas.js';
+import { atlasBounds, atlasMetadata, cropAtlasPixels, drawAtlasFrame } from './formats/atlas.js';
 import { exportLayerPlan } from './export-layers.js';
 import { lastProjectExport, defaultExportDirectory, rememberProjectExport } from './project-export.js';
 import { sheetManifestPlan } from './formats/sheet-manifest.js';
@@ -2514,9 +2514,14 @@ async function exportDialog(defaultMode='png'){
     $('delete-export-preset').onclick=()=>{writeSettings(deleteExportPreset(settings,form.elements.preset.value));refreshPresets();form.elements.presetName.value='';$('export-preset-status').textContent='预设已删除，当前参数保留';};
     refreshPresets();update();if(exportFormatsFor(defaultMode).includes(initialOptions.format))form.elements.format.value=initialOptions.format;update();
   },v=>{
-    const animated=['gif','sequence'].includes(v.mode),indices=v.mode==='gif'?animationIndices(doc,v.scope,frameSelection,v.direction):scopeFrames(doc,v.scope,frameSelection),cols=Math.min(+v.columns||1,indices.length),rows=Math.ceil(indices.length/cols),scale=+v.scale;
-    if(['sheet','metadata','sheet-pair'].includes(v.mode))layerPlan();
-    const layout=['sheet','metadata','sheet-pair'].includes(v.mode)?(()=>{const m=atlasMetadata(layerPlan().document,indices,{columns:cols,scale,...sheetOptions(form)});return{width:m.size.w,height:m.size.h};})():{width:doc.width*scale,height:doc.height*scale};const w=layout.width,h=layout.height;
+    const animated=['gif','sequence'].includes(v.mode),indices=v.mode==='gif'?animationIndices(doc,v.scope,frameSelection,v.direction):scopeFrames(doc,v.scope,frameSelection),scale=+v.scale;
+    let w=doc.width*scale,h=doc.height*scale;
+    if(['sheet','metadata','sheet-pair'].includes(v.mode)){
+      const layers=layerPlan(),settings=sheetOptions(form);
+      if(settings.trim)return;
+      const metadata=atlasMetadata(layers.document,indices,{columns:Math.min(+v.columns||1,indices.length),scale,...settings});
+      ({w,h}=metadata.size);
+    }
     if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
     if(v.mode==='sequence'&&(w>4096||h>4096))throw new Error('PNG 序列单边不能超过 4096 像素');
     if(v.format==='gif'&&(w>4096||h>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
@@ -2558,7 +2563,26 @@ async function performExport(values,destination){
   if(layerIndices.includes(-1))throw new Error('导出图层已不存在');
   const layers=isSheet?exportLayerPlan(doc,'custom',li,layerIndices):null;
   const sheet={margin:+values.margin,gapX:+values.gapX,gapY:+values.gapY,order:values.order,trim:values.trim===true||values.trim==='on',pack:values.pack===true||values.pack==='on',extrude:+values.extrude};
-  const metadata=isSheet?{...atlasMetadata(layers.document,indices,{columns:cols,scale,...sheet}),layerScope:values.layerScope,sourceLayers:layers.sourceLayers}:null;
+  const sourceDocument=doc;
+  const bounds=[],croppedFrames=[];
+  let remainingCache=64*1024*1024;
+  const yieldAtlasFrame=async()=>{
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(doc!==sourceDocument)throw new Error('导出期间项目已切换');
+  };
+  if(isSheet&&sheet.trim){
+    for(const index of indices){
+      await yieldAtlasFrame();
+      const rgba=composite(layers.document,index),area=atlasBounds(rgba,doc.width,doc.height);
+      bounds.push(area);
+      const bytes=area.w*area.h*4;
+      if(!area.empty&&bytes<=remainingCache){
+        croppedFrames[bounds.length-1]=cropAtlasPixels(rgba,doc.width,area);
+        remainingCache-=bytes;
+      }
+    }
+  }
+  const metadata=isSheet?{...atlasMetadata(layers.document,indices,{columns:cols,scale,...sheet},bounds),layerScope:values.layerScope,sourceLayers:layers.sourceLayers}:null;
   const width=metadata?.size.w||doc.width*scale,height=metadata?.size.h||doc.height*scale,animated=['gif','sequence'].includes(mode);
   if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
   if(values.mode==='sequence'&&(width>4096||height>4096))throw new Error('PNG 序列单边不能超过 4096 像素');
@@ -2569,7 +2593,6 @@ async function performExport(values,destination){
     if(!window.desktop)throw new Error('动画导出请使用 桌面版');
     const format=mode==='gif'?values.format:mode,output=document.createElement('canvas');output.width=width;output.height=height;
     const context=output.getContext('2d',{willReadFrequently:format==='gif'});context.imageSmoothingEnabled=false;
-    const sourceDocument=doc;
     const drawFrame=index=>{
       if(doc!==sourceDocument)throw new Error('导出期间项目已切换');
       context.clearRect(0,0,width,height);
@@ -2590,7 +2613,16 @@ async function performExport(values,destination){
     return window.desktop.exportAnimation({...animationOptions,format,name:doc.name,width,height,frames,tags:animationTags(doc,indices)});
   }
   const c=document.createElement('canvas');c.width=width;c.height=height;const cx=c.getContext('2d',{willReadFrequently:true});cx.imageSmoothingEnabled=false;
-  if(isSheet)metadata.frames.forEach(item=>drawAtlasFrame(cx,imageCanvas(composite(layers.document,item.sourceIndex)),item,scale,metadata.extrude));else cx.drawImage(frameCanvas(frame),0,0,width,height);
+  if(isSheet){
+    for(const [index,item] of metadata.frames.entries()){
+      if(item.empty)continue;
+      await yieldAtlasFrame();
+      const area=bounds[index];
+      const rgba=area?(croppedFrames[index]??cropAtlasPixels(composite(layers.document,item.sourceIndex),doc.width,area)):composite(layers.document,item.sourceIndex);
+      drawAtlasFrame(cx,imageCanvas(rgba,area?.w??doc.width,area?.h??doc.height),item,scale,metadata.extrude,!!area);
+      croppedFrames[index]=null;
+    }
+  }else cx.drawImage(frameCanvas(frame),0,0,width,height);
   const png=['metadata','sheet-pair'].includes(mode)?await canvasBytes(c):null,format=values.format||'png';
   if(mode==='metadata'){if(!window.desktop)throw new Error('关联 PNG 元数据导出请使用桌面应用');return window.desktop.exportSheetMetadata({name:doc.name,png,metadata,destination});}
   if(mode==='sheet-pair'){if(!window.desktop)throw new Error('配对导出请使用桌面应用');return window.desktop.exportSheet({name:doc.name,png,metadata,engineFormat:values.engineFormat,destination});}
