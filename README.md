@@ -72,6 +72,8 @@ Windows安装包包含独立文件夹缩略图扩展，支持PIX／ASE／ASEPRIT
 
 下载上方安装包，以当前用户安装。安装器支持英语、简体中文及繁体中文；编辑器界面支持中文和英语。运行依赖 WebView2 Runtime，缺失时安装器会引导安装。文件默认打开方式由 Windows 管理，可通过“打开方式”选择 MinePix。
 
+Arch Linux x64 可从 [AUR 打包目录](packaging/aur) 运行 `makepkg -si` 安装 `minepix-bin`。AUR 上架后，可用 `paru -S minepix-bin` 安装，之后用 `paru -Syu` 更新。
+
 1. 按 `Ctrl+N` 新建画布，按 `B` 使用铅笔绘画。
 2. 按 `Ctrl+S` 保存为 `.pix`，继续编辑时打开此项目。
 3. 在时间轴添加帧制作动画，通过“文件 → 导出”生成交付素材。

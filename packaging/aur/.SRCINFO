@@ -1,0 +1,24 @@
+pkgbase = minepix-bin
+	pkgdesc = Pixel art and frame animation editor
+	pkgver = 2.0.14
+	pkgrel = 1
+	url = https://github.com/Spicyfish95/minepix
+	arch = x86_64
+	license = MIT
+	depends = gtk3
+	depends = webkit2gtk-4.1
+	depends = libssl.so=3-64
+	depends = libcrypto.so=3-64
+	depends = libgcc_s.so=1-64
+	depends = ca-certificates
+	optdepends = xdg-desktop-portal: native file chooser integration
+	provides = minepix
+	conflicts = minepix
+	noextract = MinePix_2.0.14_amd64.deb
+	options = !strip
+	source = https://github.com/Spicyfish95/minepix/releases/download/minepix-v2.0.14/MinePix_2.0.14_amd64.deb
+	source = LICENSE-2.0.14::https://raw.githubusercontent.com/Spicyfish95/minepix/minepix-v2.0.14/LICENSE
+	sha256sums = df18fb6f95c612b9a382f249d8b27048a0d8ad432d1ef543a42eddc0925bf65f
+	sha256sums = 8225425fd38b1c0b7d0ac760471bf8190758351435e9210b9b3774ce54e0c379
+
+pkgname = minepix-bin

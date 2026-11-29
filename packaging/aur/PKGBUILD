@@ -1,0 +1,31 @@
+# Maintainer: spicyfish
+pkgname=minepix-bin
+pkgver=2.0.14
+pkgrel=1
+pkgdesc='Pixel art and frame animation editor'
+arch=('x86_64')
+url='https://github.com/Spicyfish95/minepix'
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libssl.so=3-64' 'libcrypto.so=3-64' 'libgcc_s.so=1-64' 'ca-certificates')
+optdepends=('xdg-desktop-portal: native file chooser integration')
+provides=('minepix')
+conflicts=('minepix')
+options=('!strip')
+_deb="MinePix_${pkgver}_amd64.deb"
+source=("${url}/releases/download/minepix-v${pkgver}/${_deb}"
+        "LICENSE-${pkgver}::https://raw.githubusercontent.com/Spicyfish95/minepix/minepix-v${pkgver}/LICENSE")
+noextract=("${_deb}")
+sha256sums=('df18fb6f95c612b9a382f249d8b27048a0d8ad432d1ef543a42eddc0925bf65f'
+            '8225425fd38b1c0b7d0ac760471bf8190758351435e9210b9b3774ce54e0c379')
+
+package() {
+  set -o pipefail
+  bsdtar -xOf "$srcdir/$_deb" data.tar.gz | bsdtar -xf - -C "$pkgdir"
+  mv "$pkgdir/usr/bin/minepix-tauri" "$pkgdir/usr/lib/MinePix/"
+  cat > "$pkgdir/usr/bin/minepix-tauri" <<'LAUNCHER'
+#!/bin/sh
+MINEPIX_PACKAGE=aur exec /usr/lib/MinePix/minepix-tauri "$@"
+LAUNCHER
+  chmod 755 "$pkgdir/usr/bin/minepix-tauri"
+  install -Dm644 "$srcdir/LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

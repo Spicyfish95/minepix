@@ -310,6 +310,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
         "appInfo" => Ok(json!({
             "version": window.app_handle().package_info().version.to_string(), "packaged": !cfg!(debug_assertions),
             "autoUpdate": state.updates.automatic(), "license": "MIT", "repository": diagnostics::REPOSITORY,
+            "aurPackage": state.updates.managed_by_aur(),
             "inputAudit": diagnostics::input_audit_enabled(),
             "screenCaptureSupported": cfg!(windows),
             "nativeReferencePaste": cfg!(target_os = "linux"),
@@ -970,8 +971,14 @@ pub fn run() {
             let root = app.path().app_data_dir()?;
             std::fs::create_dir_all(&root)?;
             let files = files::Files::new(root.clone())?;
-            let updates =
+            let mut updates =
                 updater::Updates::new(root.clone(), &app.package_info().version.to_string())?;
+            if cfg!(target_os = "linux")
+                && std::env::var("MINEPIX_PACKAGE").as_deref() == Ok("aur")
+                && std::env::var_os("APPIMAGE").is_none_or(|path| path.is_empty())
+            {
+                updates.use_aur();
+            }
             let completed = match updates.restore(app.handle()) {
                 Ok(version) => version,
                 Err(error) => { eprintln!("无法恢复待安装更新：{error}"); None }

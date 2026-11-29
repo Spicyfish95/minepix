@@ -100,6 +100,7 @@ pub fn validation_endpoint(arguments: &[String]) -> io::Result<Option<Url>> {
 
 pub struct Updates {
     settings_path: PathBuf,
+    managed_by_aur: bool,
     auto_update: AtomicBool,
     snapshot: Mutex<Value>,
     available: Mutex<Option<Update>>,
@@ -117,6 +118,7 @@ impl Updates {
         };
         Ok(Self {
             settings_path,
+            managed_by_aur: false,
             auto_update: AtomicBool::new(settings.auto_update),
             snapshot: Mutex::new(
                 json!({"status":"idle","current":current,"releaseUrl":RELEASES,"configured":true}),
@@ -127,10 +129,20 @@ impl Updates {
             operation: tokio::sync::Mutex::new(()),
         })
     }
+    pub(crate) fn use_aur(&mut self) {
+        self.managed_by_aur = true;
+        self.snapshot.get_mut().unwrap()["status"] = json!("managed");
+    }
+    pub(crate) fn managed_by_aur(&self) -> bool {
+        self.managed_by_aur
+    }
     pub fn automatic(&self) -> bool {
-        self.auto_update.load(Ordering::Relaxed)
+        !self.managed_by_aur && self.auto_update.load(Ordering::Relaxed)
     }
     pub fn set_automatic(&self, enabled: bool) -> io::Result<()> {
+        if self.managed_by_aur {
+            return Ok(());
+        }
         crate::storage::write_json(
             &self.settings_path,
             &Settings {
@@ -182,6 +194,9 @@ impl Updates {
     }
     // Runs before editor creation. Restoring metadata never contacts the update endpoint.
     pub fn restore<R: tauri::Runtime>(&self, app: &AppHandle<R>) -> Result<Option<String>, String> {
+        if self.managed_by_aur {
+            return Ok(None);
+        }
         let root = self.cache_dir();
         let metadata = root.join("pending.json");
         if !metadata.exists() {
@@ -252,6 +267,9 @@ impl Updates {
         self.check_with_timeout(app, CHECK_TIMEOUT).await
     }
     async fn check_with_timeout<R: tauri::Runtime>(&self, app: &AppHandle<R>, timeout: Duration) -> Value {
+        if self.managed_by_aur {
+            return self.state();
+        }
         let Ok(_operation) = self.operation.try_lock() else {
             return self.state();
         };
@@ -298,6 +316,9 @@ impl Updates {
         }
     }
     pub async fn download<R: tauri::Runtime>(&self, app: &AppHandle<R>) -> Value {
+        if self.managed_by_aur {
+            return self.state();
+        }
         let Ok(_operation) = self.operation.try_lock() else {
             return self.state();
         };
@@ -354,6 +375,9 @@ impl Updates {
         self.state()
     }
     pub async fn install(&self, app: &AppHandle) -> Value {
+        if self.managed_by_aur {
+            return self.state();
+        }
         let Ok(_operation) = self.operation.try_lock() else {
             return self.state();
         };
@@ -510,6 +534,26 @@ mod tests {
             .plugin(tauri_plugin_updater::Builder::new().build())
             .build(context)
             .unwrap()
+    }
+
+    #[test]
+    fn aur_updates_are_managed_externally() {
+        let root = tempfile::tempdir().unwrap();
+        let mut updates = Updates::new(root.path().into(), "2.0.14").unwrap();
+        std::fs::create_dir(updates.cache_dir()).unwrap();
+        let pending = updates.cache_dir().join("pending.json");
+        std::fs::write(&pending, "another installation's update metadata").unwrap();
+        let app = mock_updater_app("http://127.0.0.1:1");
+        updates.use_aur();
+        assert!(!updates.automatic());
+        updates.set_automatic(false).unwrap();
+        assert!(Updates::new(root.path().into(), "2.0.14").unwrap().automatic());
+        assert_eq!(updates.restore(app.handle()).unwrap(), None);
+        assert!(pending.exists());
+        tauri::async_runtime::block_on(async {
+            assert_eq!(updates.check(app.handle()).await["status"], "managed");
+            assert_eq!(updates.download(app.handle()).await["status"], "managed");
+        });
     }
 
     #[test]

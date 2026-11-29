@@ -17,6 +17,7 @@ function releaseNotesText(notes){
 }
 export function createHelp({desktop,modal,message,report}){
  const text=(zh,en)=>locale()==='en'?en:zh;
+ const aurHint=()=>text('此版本由 AUR 包管理器更新。请运行 paru -Syu 或 yay -Syu。','This version is updated through your AUR package manager. Run paru -Syu or yay -Syu.');
  let checking=false,installing=false,state={status:'idle',current:'',releaseUrl:''},panel,badge;
  async function restart(){
   if(installing)return;
@@ -25,7 +26,7 @@ export function createHelp({desktop,modal,message,report}){
   catch(error){render({...state,status:'error',error:{message:error.message,operation:'install'}});}
   finally{installing=false;}
  }
- const titles=()=>({idle:text('软件更新','Software update'),checking:text('正在检查更新…','Checking for updates…'),current:text('当前已是最新版本','You are up to date'),available:text('发现新版本','Update available'),downloading:text('正在下载更新','Downloading update'),cancelling:text('正在取消下载…','Cancelling download…'),cancelled:text('下载已取消','Download cancelled'),downloaded:text('更新已就绪','Update ready'),preparing:text('正在处理未保存项目…','Checking unsaved projects…'),installing:text('正在启动安装程序…','Starting installer…'),error:text('更新失败','Update failed')});
+ const titles=()=>({idle:text('软件更新','Software update'),managed:text('由包管理器更新','Managed by your package manager'),checking:text('正在检查更新…','Checking for updates…'),current:text('当前已是最新版本','You are up to date'),available:text('发现新版本','Update available'),downloading:text('正在下载更新','Downloading update'),cancelling:text('正在取消下载…','Cancelling download…'),cancelled:text('下载已取消','Download cancelled'),downloaded:text('更新已就绪','Update ready'),preparing:text('正在处理未保存项目…','Checking unsaved projects…'),installing:text('正在启动安装程序…','Starting installer…'),error:text('更新失败','Update failed')});
  const bytes=value=>value>=1048576?(value/1048576).toFixed(1)+' MB':(value/1024).toFixed(0)+' KB';
  function ensurePanel(){
   if(panel)return;
@@ -54,14 +55,14 @@ export function createHelp({desktop,modal,message,report}){
   if(transferring&&progress){find('progress').value=progress.percent;find('progress').setAttribute('aria-label',text('更新下载进度','Update download progress'));find('transfer').textContent=Math.floor(progress.percent)+'% · '+bytes(progress.transferred)+' / '+(progress.total?bytes(progress.total):'…')+' · '+bytes(progress.bytesPerSecond)+'/s';}
   find('error').hidden=state.status!=='error';find('error').textContent=state.error?text('原因：','Reason: ')+state.error.message:'';
   panel.querySelector('.update-notes').textContent=releaseNotesText(state.notes||'');
-  find('hint').textContent=state.notice==='install-cancelled'?text('已取消安装，下载的更新已保留。','Installation cancelled. The downloaded update is kept.'):state.status==='downloaded'?text('点击“重启并更新”后，将先处理所有窗口的未保存项目。','Restart and update checks unsaved projects in every window first.'):text('下载期间可以继续使用软件。可前往 GitHub Release 手动下载。','You can keep working while downloading, or download manually from GitHub Release.');
-  find('release').textContent=text('手动下载','Manual download');
-  const primary=find('primary');primary.hidden=['checking','downloading','cancelling','preparing','installing'].includes(state.status);
+  find('hint').textContent=state.status==='managed'?aurHint():state.notice==='install-cancelled'?text('已取消安装，下载的更新已保留。','Installation cancelled. The downloaded update is kept.'):state.status==='downloaded'?text('点击“重启并更新”后，将先处理所有窗口的未保存项目。','Restart and update checks unsaved projects in every window first.'):text('下载期间可以继续使用软件。可前往 GitHub Release 手动下载。','You can keep working while downloading, or download manually from GitHub Release.');
+  find('release').hidden=state.status==='managed';find('release').textContent=text('手动下载','Manual download');
+  const primary=find('primary');primary.hidden=['managed','checking','downloading','cancelling','preparing','installing'].includes(state.status);
   primary.textContent=state.status==='error'?state.error.operation==='install'?text('重试安装','Retry installation'):text('重试','Retry'):state.status==='downloaded'?text('重启并更新','Restart and update'):state.status==='current'||state.status==='idle'?text('重新检查','Check again'):text('下载更新','Download update');
   find('cancel').hidden=!transferring;find('cancel').disabled=state.status==='cancelling';find('cancel').textContent=text('取消下载','Cancel download');
   const ready=state.status==='downloaded';
   const label=ready?text('有可用更新','Update available'):title+(state.status==='downloading'&&progress?' '+Math.floor(progress.percent)+'%':'');
-  badge.hidden=['idle','current'].includes(state.status);
+  badge.hidden=['idle','current','managed'].includes(state.status);
   badge.classList.toggle('update-ready',ready);badge.classList.toggle('update-failed',state.status==='error');
   if(ready)badge.innerHTML=iconMarkup('update-ready');else badge.textContent=label;
   badge.title=label;badge.setAttribute('aria-label',ready?text('有可用更新，点击重启并更新','Update available, click to restart and update'):label);
@@ -70,7 +71,7 @@ export function createHelp({desktop,modal,message,report}){
   desktop.onUpdateState(render);void desktop.updateState().then(render).catch(report);
   desktop.onNotificationAction(purpose=>{if(purpose==='update'){ensurePanel();render(state);panel.hidden=false;}else if(purpose==='test')message(text('系统通知已返回 MinePix','Returned to MinePix from the system notification'));});
  }
- async function about(){const info=await desktop.appInfo();await modal(text('关于 MinePix','About MinePix'),`<div class="about-header"><img src="${appIcon}" width="64" height="64" alt="MinePix"><strong>MinePix ${info.version}</strong></div><p>${text('像素绘画与逐帧动画编辑器','Pixel art and frame animation editor')}</p><p>MIT License · MinePix</p><p><a id="about-repository" href="https://github.com/Spicyfish95/minepix">GitHub · Spicyfish95/minepix</a></p><label><input name="auto-update" type="checkbox">${text('启动时自动检查更新','Automatically check for updates on startup')}</label>`,form=>{form.querySelector('#about-repository').onclick=event=>{event.preventDefault();void desktop.openRepository().catch(report);};const input=form.elements['auto-update'];input.checked=info.autoUpdate;input.onchange=()=>desktop.setAutoUpdate(input.checked).catch(report);});}
+ async function about(){const info=await desktop.appInfo();await modal(text('关于 MinePix','About MinePix'),`<div class="about-header"><img src="${appIcon}" width="64" height="64" alt="MinePix"><strong>MinePix ${info.version}</strong></div><p>${text('像素绘画与逐帧动画编辑器','Pixel art and frame animation editor')}</p><p>MIT License · MinePix</p><p><a id="about-repository" href="https://github.com/Spicyfish95/minepix">GitHub · Spicyfish95/minepix</a></p>${info.aurPackage?'<p>'+aurHint()+'</p>':'<label><input name="auto-update" type="checkbox">'+text('启动时自动检查更新','Automatically check for updates on startup')+'</label>'}`,form=>{form.querySelector('#about-repository').onclick=event=>{event.preventDefault();void desktop.openRepository().catch(report);};const input=form.elements['auto-update'];if(!input)return;input.checked=info.autoUpdate;input.onchange=()=>desktop.setAutoUpdate(input.checked).catch(report);});}
  async function guide(){const sections=locale()==='en'?[
  ['Getting started','Create a project with Ctrl+N or open a .pix file with Ctrl+O. Save all layers, frames and palettes with Ctrl+S. Undo with Ctrl+Z; redo with Ctrl+Shift+Z.'],
  ['Drawing','B pencil, E eraser, G fill, I eyedropper. Click an active grouped tool again to choose a related tool. Hold Space to pan, use the wheel to zoom, and Alt to pick a color.'],
@@ -95,7 +96,7 @@ export function createHelp({desktop,modal,message,report}){
    if(automatic&&!(await desktop.appInfo()).autoUpdate)return state;
    const current=await desktop.updateState();
    if(!automatic){ensurePanel();panel.hidden=false;}
-   if(['downloading','cancelling','downloaded','preparing','installing'].includes(current.status)){render(current);return current;}
+   if(['managed','downloading','cancelling','downloaded','preparing','installing'].includes(current.status)){render(current);return current;}
    let result=await desktop.checkUpdates();render(result);
    if(!automatic){ensurePanel();panel.hidden=false;}
    if(result.status==='available'&&(await desktop.appInfo()).autoUpdate){result=await desktop.downloadUpdate();render(result);}
@@ -103,6 +104,6 @@ export function createHelp({desktop,modal,message,report}){
   }catch(error){render({...state,status:'error',error:{message:error.message,operation:'check'}});return state;}
   finally{checking=false;}
  }
- async function start(){const current=await desktop.updateState();render(current);if(current.status==='downloaded')return;const info=await desktop.appInfo();if(info.packaged&&info.autoUpdate&&!desktop.secondary)setTimeout(()=>void check(true),3000);}
+ async function start(){const current=await desktop.updateState();render(current);if(['downloaded','managed'].includes(current.status))return;const info=await desktop.appInfo();if(info.packaged&&info.autoUpdate&&!desktop.secondary)setTimeout(()=>void check(true),3000);}
  return{guide,about,check,start,get checking(){return checking;}};
 }

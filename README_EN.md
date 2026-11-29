@@ -70,6 +70,8 @@ On Windows, press `Ctrl+1` to enter capture mode on the monitor under the pointe
 
 Use the download above for a per-user installation. The installer offers English, Simplified Chinese and Traditional Chinese; the editor interface offers Chinese and English. WebView2 Runtime is required; follow the installer prompts if it is missing. Choose MinePix in Windows “Open with” to change a file's default application.
 
+On Arch Linux x64, build and install `minepix-bin` with `makepkg -si` from the [AUR packaging directory](packaging/aur). Once listed on the AUR, install with `paru -S minepix-bin` and update with `paru -Syu`.
+
 1. Press `Ctrl+N` to create a canvas, then `B` to draw with the pencil.
 2. Press `Ctrl+S` to save a `.pix` project for further editing.
 3. Add frames in the timeline and use File → Export to create delivery files.

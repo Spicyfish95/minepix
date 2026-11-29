@@ -182,3 +182,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-release.mjs
+  aur:
+    needs: publish
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Identify stable release
+        id: stable
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^minepix-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v6
+        if: steps.stable.outputs.eligible == 'true'
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        if: steps.stable.outputs.eligible == 'true'
+        with:
+          name: minepix-linux-x64-${{ github.sha }}
+          path: .
+      - name: Generate AUR package metadata
+        if: steps.stable.outputs.eligible == 'true'
+        run: |
+          version=${GITHUB_REF_NAME#minepix-v}
+          node scripts/prepare-aur-package.mjs artifacts/aur artifacts/release/validation-linux.json \
+            "src-tauri/target/release/bundle/deb/MinePix_${version}_amd64.deb"
+      - uses: actions/upload-artifact@v4
+        if: steps.stable.outputs.eligible == 'true'
+        with:
+          name: minepix-bin-aur
+          path: artifacts/aur
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Sync AUR package
+        if: steps.stable.outputs.eligible == 'true' && vars.AUR_PUBLISH == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          : "${AUR_SSH_KEY:?Missing AUR_SSH_KEY}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$AUR_SSH_KEY" > "$ssh_dir/key"
+          # Ed25519 host key verified against https://archlinux.org/news/aur-migration-new-ssh-hostkeys/
+          printf '%s\n' 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$ssh_dir/known_hosts"
+          unset AUR_SSH_KEY
+          export GIT_SSH_COMMAND="ssh -i '$ssh_dir/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$ssh_dir/known_hosts'"
+          bash scripts/sync-aur-package.sh artifacts/aur

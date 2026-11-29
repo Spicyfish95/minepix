@@ -68,6 +68,14 @@ git push origin minepix-v<新版本号>
 
 标签工作流通过后，用户从对应 Release 下载安装包，已安装版本从 tauri-latest 读取更新。不要移动已发布标签；同版本重新构建不能替换已发布安装包，也不能使客户端识别为新版本。main 的普通提交不会发布软件，也不会改变用户收到的更新。
 
+## Arch Linux AUR
+
+`minepix-bin` 的 [PKGBUILD 和 .SRCINFO](../packaging/aur) 使用正式版本的 x64 `.deb` 与标签对应的 MIT 许可证，分别固定 SHA-256。启动器让应用识别 AUR 包管理器更新模式。
+
+正式版本的 `aur` 任务在 GitHub 公开资产和更新频道通过校验后运行，生成 `minepix-bin-aur` 工作流产物。维护者可以下载两份文件，在 Arch x64 上核对 `makepkg --printsrcinfo` 和 `makepkg --verifysource` 后执行 `bash scripts/sync-aur-package.sh <元数据目录>`。该脚本将元数据提交到 AUR，拒绝回退版本。首次提交需要已在 AUR 注册 SSH 公钥的账号。
+
+启用自动同步时，在 GitHub Actions 配置仓库变量 `AUR_PUBLISH=true` 和仓库 Secret `AUR_SSH_KEY`，使用有权维护 `minepix-bin` 的专用密钥。流水线固定 AUR 主机公钥。未启用自动同步时，正式版仍生成元数据供人工审核和提交。
+
 ## 更新安全与验收
 
 应用读取 https://github.com/Spicyfish95/minepix/releases/download/tauri-latest/latest.json 。要求 HTTPS、固定公钥和版本绑定签名。差分失败可完整下载，任何路径都需验证完整包签名。首次使用默认启动检查并自动下载，保留已有开关选择；待安装包跨启动重新验证复用，更新成功后清理。
