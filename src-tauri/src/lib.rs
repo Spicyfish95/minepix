@@ -677,6 +677,11 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 };
                 chosen.path().to_path_buf()
             };
+            let canonical = files::canonical_target(&target).map_err(io_error)?;
+            let projects = state.windows.projects.lock().unwrap();
+            if projects.owner(&files::path_text(&canonical)).is_some() {
+                return Err("导出目标已在编辑器中打开，请选择其他文件".into());
+            }
             storage::write_atomic(&target, &bytes).map_err(io_error)?;
             Ok(json!({"filePath":target,"directory":target.parent()}))
         }
