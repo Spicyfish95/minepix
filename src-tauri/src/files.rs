@@ -104,24 +104,60 @@ pub(crate) fn canonical_target(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+fn launch_path(arg: &std::ffi::OsStr, cwd: &Path) -> Option<PathBuf> {
+    if arg.as_encoded_bytes().starts_with(b"-") {
+        return None;
+    }
+    let path = match arg.to_str() {
+        Some(text) if text.starts_with("file://") => tauri::Url::parse(text).ok()?.to_file_path().ok()?,
+        _ => cwd.join(arg),
+    };
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    ["pix", "json", "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "ico", "ase", "aseprite"]
+        .contains(&extension.as_str())
+        .then_some(path)
+}
+
 pub fn launch_paths<T: AsRef<std::ffi::OsStr>>(arguments: &[T], cwd: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     arguments.iter().skip(1).filter_map(|arg| {
-        let arg = arg.as_ref();
-        if arg.as_encoded_bytes().starts_with(b"-") {
-            return None;
-        }
-        let path = match arg.to_str() {
-            Some(text) if text.starts_with("file://") => tauri::Url::parse(text).ok()?.to_file_path().ok()?,
-            _ => cwd.join(arg),
-        };
-        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-        if !["pix", "json", "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "ico", "ase", "aseprite"]
-            .contains(&extension.as_str()) {
-            return None;
-        }
+        let path = launch_path(arg.as_ref(), cwd)?;
         seen.insert(key(&path_text(&path))).then_some(path)
     }).collect()
+}
+
+#[cfg(target_os = "linux")]
+fn encode_instance_arguments(arguments: &mut [std::ffi::OsString], cwd: &Path) -> bool {
+    let mut changed = false;
+    for arg in arguments {
+        if arg.to_str().is_some_and(|text| text.starts_with("file://")) {
+            continue;
+        }
+        if let Some(path) = launch_path(arg, cwd)
+            && path.to_str().is_none()
+        {
+            *arg = path_text(&path).into();
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn prepare_single_instance_arguments() {
+    use std::os::unix::process::CommandExt;
+
+    if let Ok(cwd) = std::env::current_dir() {
+        let mut args = std::env::args_os();
+        let Some(program) = args.next() else { return };
+        let mut args = args.collect::<Vec<_>>();
+        if encode_instance_arguments(&mut args, &cwd) {
+            // The D-Bus single-instance plugin forwards UTF-8 strings. Restart once
+            // with file URIs so it can relay paths without losing native bytes.
+            let error = std::process::Command::new("/proc/self/exe").arg0(program).args(args).exec();
+            eprintln!("MinePix: cannot restart with native launch paths: {error}");
+        }
+    }
 }
 
 pub fn decode_bytes(name: &str, bytes: &[u8], file_path: Option<&str>) -> io::Result<Value> {
@@ -793,6 +829,28 @@ mod tests {
         assert_eq!(
             launch_paths(&["minepix".into(), uri], root.path()),
             vec![spaced]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn single_instance_arguments_preserve_native_names_and_working_directory() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+        let cwd = PathBuf::from(OsString::from_vec(b"/tmp/project-\xff".to_vec()));
+        let raw = OsString::from_vec(b"raw-\xfe.pix".to_vec());
+        let mut args = [raw.clone(), "normal.png".into(), "/tmp/absolute.pix".into(), "--flag".into(), "notes.txt".into()];
+        assert!(encode_instance_arguments(&mut args, &cwd));
+        assert_eq!(args[0], "file:///tmp/project-%FF/raw-%FE.pix");
+        assert_eq!(args[1], "file:///tmp/project-%FF/normal.png");
+        assert_eq!(args[2], "/tmp/absolute.pix");
+        assert_eq!(args[3], "--flag");
+        assert_eq!(args[4], "notes.txt");
+        assert!(!encode_instance_arguments(&mut args, &cwd));
+        let relayed = std::iter::once(OsString::from("minepix")).chain(args).collect::<Vec<_>>();
+        assert_eq!(
+            launch_paths(&relayed, Path::new("/tmp/lossy")),
+            [cwd.join(raw), cwd.join("normal.png"), PathBuf::from("/tmp/absolute.pix")]
         );
     }
 

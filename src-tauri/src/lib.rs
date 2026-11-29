@@ -914,6 +914,8 @@ fn recovery_load(
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    files::prepare_single_instance_arguments();
     let mut context = tauri::generate_context!();
     if let Some(endpoint) = updater::validation_endpoint(&std::env::args_os().filter_map(|arg| arg.into_string().ok()).collect::<Vec<_>>())
         .expect("更新验证参数无效")
