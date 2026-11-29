@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -31,29 +31,60 @@ pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
 
 use std::io::Read;
 
-pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    check_size(data.len() as u64)?;
-    let temporary = path.with_file_name(format!(
-        "{}.{}.tmp",
-        path.file_name()
-            .ok_or_else(|| invalid("文件路径无效"))?
-            .to_string_lossy(),
-        Uuid::new_v4()
-    ));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(data)?;
+pub(crate) struct AtomicOutput {
+    target: PathBuf,
+    directory: PathBuf,
+}
+
+impl AtomicOutput {
+    pub(crate) fn create(target: &Path) -> io::Result<(Self, File)> {
+        if target.file_name().is_none() {
+            return Err(invalid("文件路径无效"));
+        }
+        let directory = target.with_file_name(format!(".minepix-{}.tmp", Uuid::new_v4()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            // Keep partial output private even when the finished file inherits the umask.
+            fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&directory)?;
+        let output = Self { target: target.to_owned(), directory };
+        let file = OpenOptions::new().write(true).create_new(true).open(output.staged_file())?;
+        Ok((output, file))
+    }
+
+    fn staged_file(&self) -> PathBuf {
+        self.directory.join("output")
+    }
+
+    pub(crate) fn commit(self, file: File) -> io::Result<()> {
+        check_size(file.metadata()?.len())?;
+        #[cfg(unix)]
+        match fs::metadata(&self.target) {
+            Ok(metadata) => file.set_permissions(metadata.permissions())?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        fs::rename(self.staged_file(), &self.target)
     }
-    result
+}
+
+impl Drop for AtomicOutput {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.staged_file());
+        let _ = fs::remove_dir(&self.directory);
+    }
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    check_size(data.len() as u64)?;
+    let (output, mut file) = AtomicOutput::create(path)?;
+    file.write_all(data)?;
+    output.commit(file)
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -291,6 +322,22 @@ mod tests {
         assert!(write_atomic(&directory, b"replacement").is_err());
         assert_eq!(fs::read(directory.join("keep")).unwrap(), b"original");
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn atomic_save_preserves_mode_with_long_unicode_basename() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join(format!("{}.png", "画".repeat(75)));
+        write_atomic(&target, b"original").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        write_atomic(&target, b"replacement").unwrap();
+
+        assert_eq!(read_file(&target).unwrap(), b"replacement");
+        assert_eq!(fs::metadata(target).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[test]
