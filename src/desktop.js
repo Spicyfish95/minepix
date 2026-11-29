@@ -45,19 +45,20 @@ async function readReference(path){
  const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');context.drawImage(image,0,0);
  const {width,height,data}=encodeReference(image.width,image.height,context.getImageData(0,0,image.width,image.height).data);return{width,height,data};
 }
-async function resolveOpened(value){
- if(Array.isArray(value)){const files=[];for(const file of value)files.push(await resolveOpened(file));return files;}
- if(!value?.rawProject)return value;
+async function resolveOpened(value,deferProject=false){
+ if(Array.isArray(value)){const files=[];for(const file of value)files.push(await resolveOpened(file,deferProject));return files;}
+ if(!value?.rawProject||deferProject)return value;
  const packet=await readProjectPacket(value.filePath);return openedProject(value,packet.document,packet.info);
 }
-async function call(method,...args){
+async function callOpened(method,args,deferProject){
  const value=decodeWire(await invokeBackend('desktop_call',{method,args}));
  if(method==='startupFiles'){
-  const files=[];for(const file of value)try{files.push(await resolveOpened(file));}catch(error){files.push({type:'error',message:error.message});}
+  const files=[];for(const file of value)try{files.push(await resolveOpened(file,deferProject));}catch(error){files.push({type:'error',message:error.message});}
   return files;
  }
- return ['open','openRecent','openDroppedPath'].includes(method)?resolveOpened(value):value;
+ return ['open','openRecent','openDroppedPath'].includes(method)?resolveOpened(value,deferProject):value;
 }
+const call=(method,...args)=>callOpened(method,args,false);
 function encodeWire(value){
  if(value instanceof ArrayBuffer)return{$wire:'ArrayBuffer',data:Array.from(new Uint8Array(value))};
  if(ArrayBuffer.isView(value))return{$wire:value.constructor.name,data:Array.from(value)};
@@ -125,10 +126,10 @@ export async function initializeDesktop(){
   call('pickScreenColor').catch(error=>{unsubscribe();reject(error);});
  });
  // Internal smoke helpers may select a fresh entry by index; IPC always receives its path.
- bridge.openRecent=async entry=>{
+ bridge.openRecent=async (entry,deferProject=false)=>{
   const path=typeof entry==='number'?(await call('recentFiles'))[entry]?.path:entry;
   if(!path)throw new Error('最近文件条目已失效');
-  return call('openRecent',path);
+  return deferProject?callOpened('openRecent',[path],true):call('openRecent',path);
  };
  bridge.saveProject=createDocumentSaver({
   getDefaultFormat:()=>readSaveFormat(localStorage),choosePath:options=>call('chooseProjectPath',options),encodeImage:encodeSingleImage,
@@ -157,8 +158,10 @@ export async function initializeDesktop(){
   return exports.sheet({...options,engineFiles:engineFiles({...options.metadata,image:base+'.png'},base,options.engineFormat||'native')});
  };
  for(const [method,event]of Object.entries({onFileLoading:'file:loading',onScreenColorRequest:'capture:request-color',onCapture:'capture:complete',onCommand:'command',onEditorError:'editor:error',onUpdateState:'update:state',onNotificationAction:'notification:action',onWindowMenu:'menu-changed'}))bridge[method]=callback=>subscribe(event,callback);
- let incoming=Promise.resolve();
- bridge.onOpenFile=callback=>subscribe('open-file-data',file=>{incoming=incoming.then(async()=>callback(await resolveOpened(file))).catch(error=>dispatch('editor:error',error.message));});
+ bridge.open=(mode,deferProject=false)=>callOpened('open',[mode??null],deferProject);
+ bridge.startupFiles=(deferProject=false)=>callOpened('startupFiles',[],deferProject);
+ bridge.loadOpenedProject=file=>resolveOpened(file);
+ bridge.onOpenFile=callback=>subscribe('open-file-data',callback);
  bridge.onDocumentRequest=callback=>subscribe('editor:request',async({requestId,operation,data})=>{
   async function resolve(value){
    if(value?.$binary)return unpackDocumentWire(await invokeBackend('document_transfer_get',{token:value.$binary}));
@@ -192,10 +195,10 @@ export async function initializeDesktop(){
  bridge.pixelRepairWasm=()=>fetch(new URL('../node_modules/@xprite/pixelate/wasm/pixelfixer_detect_bg.wasm',import.meta.url)).then(response=>response.arrayBuffer());
  let dropSerial=0;
  const pendingPaths=new Map();
- bridge.openDroppedPath=path=>call('openDroppedPath',path);
+ bridge.openDroppedPath=(path,deferProject=false)=>callOpened('openDroppedPath',[path],deferProject);
  bridge.onNativeDrop=callback=>subscribe('file:drop',callback);
  subscribe('drop:path',({id,path,error})=>{const pending=pendingPaths.get(id);if(!pending)return;pendingPaths.delete(id);clearTimeout(pending.timer);error?pending.reject(new Error(error)):pending.resolve(path);});
- bridge.openDroppedFile=async file=>{
+ bridge.openDroppedFile=async (file,deferProject=false)=>{
   if(window.chrome?.webview?.postMessageWithAdditionalObjects){
    const id=++dropSerial,path=await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>{pendingPaths.delete(id);reject(new Error('读取拖入文件路径超时'));},10000);
@@ -203,7 +206,7 @@ export async function initializeDesktop(){
     try{window.chrome.webview.postMessageWithAdditionalObjects(JSON.stringify({minepixFilePath:id}),[file]);}
     catch(error){pendingPaths.delete(id);clearTimeout(timer);reject(error);}
    });
-   return bridge.openDroppedPath(path);
+   return bridge.openDroppedPath(path,deferProject);
   }
   const bytes=new Uint8Array(await file.arrayBuffer());
   const opened=decodeWire(await invokeBackend('open_dropped_bytes',packBinaryPacket({name:file.name||''},[bytes])));

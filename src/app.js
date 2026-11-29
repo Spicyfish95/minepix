@@ -1794,7 +1794,7 @@ function renderWelcome(){
 async function removeWelcomeRecent(path){welcomeEntries=await window.desktop.removeRecent(path);welcomeThumbs.delete(path);welcomeRecentKey='';renderWelcomeRecent();}
 async function openWelcomeRecent(path){
  if(!welcomeEntries.some(entry=>entry.path===path))return;
- await importFile(await window.desktop.openRecent(path),true);
+ await importFile(await window.desktop.openRecent(path,true),true);
 }
 function renderEmptyDocument(){
  syncPalettePresetButton();
@@ -1837,7 +1837,7 @@ async function recentDialog(){
   paths.onchange=loadPreview;syncEntries();loadPreview();
   clear.onclick=async()=>{await window.desktop.clearRecent();entries.length=0;syncEntries();welcomeEntries=[];welcomeThumbs.clear();welcomeRecentKey='';renderWelcomeRecent();};
  });
- if(values&&entries.length){const file=await window.desktop.openRecent(entries[+values.index].path);await importFile(file,true);}
+ if(values&&entries.length){const file=await window.desktop.openRecent(entries[+values.index].path,true);await importFile(file,true);}
 }
 async function newDocument(){const defaults={...DEFAULT_APPLICATION,...JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}'),...(clipboard?{width:clipboard.w,height:clipboard.h}:{})};const values=await modal('新建像素项目','<label>项目名称 <input type="text" name="name" value="未命名" maxlength="100" required></label><label>宽度 <input type="number" name="width" value="'+defaults.width+'" min="1" required></label><label>高度 <input type="number" name="height" value="'+defaults.height+'" min="1" required></label><p>宽高需为正整数；可用尺寸取决于内存与图像格式。</p>');if(values){const next=createDocument(+values.width,+values.height,values.name);next.palette=palettePreset().colors;next.frames[0].duration=defaults.duration;next.canvasBackground=validateCanvasBackground(defaults.canvasBackground||DEFAULT_CANVAS_BACKGROUND);replaceDocument(next,false,null,crypto.randomUUID(),true);}}
 function replaceDocument(value,isSaved=true,nextPath=null,id=crypto.randomUUID(),newTab=false,paletteUI=null){
@@ -1853,7 +1853,7 @@ async function requestClose(closeWindow=true){
   closePending=true;
   try{await Promise.all(projectSaves.values());if(busy||gesture||shapeSession||celGesture)return false;documentTabs.save(captureDocumentState());for(const item of [...documentTabs.items]){if(!item.state.dirty)continue;switchDocument(item.id);if(!await confirmDiscard(true))return false;await flushRecovery();}documentTabs.save(captureDocumentState());if(gesture||shapeSession||projectSaves.size||documentTabs.items.some(item=>item.state.dirty))return false;if(closeWindow)window.desktop.closeConfirmed();return true;}finally{closePending=false;}
 }
-async function openDocument(mode=null){try{if(window.desktop){const file=await window.desktop.open(mode);if(file)await importFile(file,true);}else{if((mode?.startsWith('sequence')||mode==='sheet-manifest')){message('PNG 序列和精灵表 JSON 导入请使用桌面应用');return;}$('file-input').accept=mode==='gif'?'.gif':'.pix,.json,.png,.jpg,.jpeg,.webp,.bmp,.gif';$('file-input').click();}}catch(error){showError('打开失败：'+error.message);}}
+async function openDocument(mode=null){try{if(window.desktop){const file=await window.desktop.open(mode,true);if(file)await importFile(file,true);}else{if((mode?.startsWith('sequence')||mode==='sheet-manifest')){message('PNG 序列和精灵表 JSON 导入请使用桌面应用');return;}$('file-input').accept=mode==='gif'?'.gif':'.pix,.json,.png,.jpg,.jpeg,.webp,.bmp,.gif';$('file-input').click();}}catch(error){showError('打开失败：'+error.message);}}
 async function importPngSequence(source,newTab=false){
   sequencePlan(source);
   const values=await modal('导入 PNG 序列','<p id="sequence-info"></p><label>项目名称 <input name="name" maxlength="120" required></label><label>排序 <select name="order"><option value="natural">文件名自然排序</option><option value="selected">文件选择器顺序</option><option value="reverse">文件名自然倒序</option></select></label><label>默认帧时长 (ms) <input name="duration" type="number" min="20" max="10000" value="100" required></label><div id="sequence-metadata"><label><input name="useTiming" type="checkbox" checked>读取清单时长</label><label><input name="useTags" type="checkbox" checked>读取清单标签</label></div><div style="max-height:200px;overflow:auto"><table><thead><tr><th>帧</th><th>文件</th><th>时长 (ms)</th></tr></thead><tbody id="sequence-preview"></tbody></table></div>',form=>{
@@ -1879,12 +1879,18 @@ async function importSheetManifest(file,newTab=false){
     replaceDocument(next,false,null,crypto.randomUUID(),newTab);message(`已导入精灵表 JSON · ${next.frames.length} 帧`);
   }finally{setBusy(false);}
 }
+function existingProjectTab(path){return path&&documentTabs.items.find(item=>item.state.filePath===path);}
 async function importFile(file,newTab=false){
+  if(newTab&&(file.type==='project'||file.type==='aseprite')){
+    const existing=existingProjectTab(file.filePath);
+    if(existing){switchDocument(existing.id);return;}
+  }
+  if(file.rawProject)return importFile(await window.desktop.loadOpenedProject(file),newTab);
   if(file.type==='palette'){const target=documentId,colors=await importPaletteFile(file.name,paletteBytes(file.data));if(documentId===target)loadPaletteColors(colors,file.name);return;}
   if(file.type==='aseprite'){const next=validateDocument(file.doc);replaceDocument(next,!!file.filePath,file.filePath||null,crypto.randomUUID(),newTab);message('已打开 Aseprite '+(next.colorMode||'rgba').toUpperCase()+(file.warnings?.length?' · '+file.warnings.join('；'):''));return;}
   if(file.type==='sheet-manifest')return importSheetManifest(file,newTab);
   if(file.type==='sequence')return importPngSequence(file,newTab);
-  if(file.type==='project'){const next=validateDocument(file.document??JSON.parse(file.data));const existing=newTab&&file.filePath&&documentTabs.items.find(item=>item.state.filePath===file.filePath);if(existing){switchDocument(existing.id);return;}replaceDocument(next,true,file.filePath||null,crypto.randomUUID(),newTab);message('项目已打开');const copy=file.filePath&&await window.desktop?.recoveryForPath(file.filePath);if(copy){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const answer=await modal('恢复未保存内容？',`<p>${file.name} 有意外关闭时留下的未保存副本。是否恢复？</p>`,null,null,{confirm:'恢复'});if(answer){const restored=await window.desktop.loadRecovery(copy.id);replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,restored.filePath,restored.id);message('已恢复未保存内容');}else await window.desktop.discardRecovery(file.filePath);}return;}
+  if(file.type==='project'){const next=validateDocument(file.document??JSON.parse(file.data));replaceDocument(next,true,file.filePath||null,crypto.randomUUID(),newTab);message('项目已打开');const copy=file.filePath&&await window.desktop?.recoveryForPath(file.filePath);if(copy){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const answer=await modal('恢复未保存内容？',`<p>${file.name} 有意外关闭时留下的未保存副本。是否恢复？</p>`,null,null,{confirm:'恢复'});if(answer){const restored=await window.desktop.loadRecovery(copy.id);replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,restored.filePath,restored.id);message('已恢复未保存内容');}else await window.desktop.discardRecovery(file.filePath);}return;}
   if(file.type==='gif'){
     setBusy(true);stop();
     try{
@@ -3011,7 +3017,7 @@ window.documentWindowAudit=()=>({id:documentId,host:editorHost,documents:documen
 window.documentWindowUndo=()=>actions.undo();
 window.documentPixelStorage=()=>pixelStorageStats(doc);
 window.desktop?.onFileLoading?.(loading=>{setBusy(loading);if(loading)message('正在读取文件…');});
-if(!window.desktop?.testing&&!window.desktop?.secondary){void(async()=>{const files=await window.desktop?.startupFiles()||[];for(const file of files)try{if(file.type==='error')throw new Error(file.message);await importFile(file,true);}catch(error){showError('打开失败：'+error.message);}})();}
+if(!window.desktop?.testing&&!window.desktop?.secondary){void(async()=>{const files=await window.desktop?.startupFiles(true)||[];for(const file of files)try{if(file.type==='error')throw new Error(file.message);await importFile(file,true);}catch(error){showError('打开失败：'+error.message);}})();}
 let incomingFileQueue=Promise.resolve();
 window.desktop?.onOpenFile(file=>{incomingFileQueue=incomingFileQueue.then(()=>importFile(file,true)).catch(error=>showError('打开失败：'+error.message));});
 onUI('dragover',event=>{if(event.dataTransfer?.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
@@ -3024,7 +3030,7 @@ onUI('drop',event=>{
  event.preventDefault();
  void openDroppedFiles([...event.dataTransfer.files],file=>{
   if(!window.desktop)throw new Error('拖放请使用桌面版');
-  return window.desktop.openDroppedFile(file);
+  return window.desktop.openDroppedFile(file,true);
  });
 });
 window.desktop?.onNativeDrop?.(({source,paths,x,y})=>{
@@ -3036,7 +3042,7 @@ window.desktop?.onNativeDrop?.(({source,paths,x,y})=>{
   const images=paths.filter(path=>/\.(png|jpe?g|webp|gif|bmp|svg|ico)$/i.test(path));
   if(images.length){void dropReferenceFiles(images,window.desktop.openDroppedPath);return;}
  }
- void openDroppedFiles(paths,window.desktop.openDroppedPath);
+ void openDroppedFiles(paths,path=>window.desktop.openDroppedPath(path,true));
 });
 
 window.startInputAudit=()=>{penPreferences={...DEFAULT_PEN,mode:'both'};inputPreferences={...DEFAULT_INPUT};replaceDocument(createDocument(96,48,'Wacom 实机测试'),true);brushSettings={shape:'circle',angle:0,opacity:100,ink:'simple',pixelPerfect:false,filled:false,pattern:null};brush=12;updateBrushControls();setTool('pencil');setColor('#edb75b');fit();const panel=document.createElement('section');panel.className='device-audit';panel.innerHTML='<strong>Wacom 实机验收</strong><p>在画布上从轻到重画几笔。若笔有橡皮端，请翻转擦除。画完点击“保存验收记录”。</p><output>等待真实数位笔事件…</output><button>保存验收记录</button>';document.body.append(panel);const state={trustedPenSamples:0,pressureMin:1,pressureMax:0,eraserSamples:0,strokes:0,cancels:0,types:[],samples:[]};let queued=false;const report=()=>({...state,pressureVaries:state.pressureMax-state.pressureMin>.1,historyEntries:history.undoStack.length,gestureActive:!!gesture,dpr:devicePixelRatio,zoom,overlay:{w:overlay.width,h:overlay.height},viewport:{w:viewport.clientWidth,h:viewport.clientHeight}});const save=async()=>{const result=await window.desktop.recordInputAudit(report());panel.querySelector('output').textContent=`笔采样 ${state.trustedPenSamples} · 压力 ${state.pressureMin.toFixed(3)}—${state.pressureMax.toFixed(3)} · ${result.ok?'压感检查通过':'仍需更多轻重笔触'} · 记录已保存`;};const listener=e=>{if(!e.isTrusted)return;if(!state.types.includes(e.pointerType))state.types.push(e.pointerType);if(e.pointerType==='pen'){if(e.type==='pointerup')state.strokes++;if(e.type==='pointercancel')state.cancels++;if(e.pressure>0&&e.buttons){state.trustedPenSamples++;state.pressureMin=Math.min(state.pressureMin,e.pressure);state.pressureMax=Math.max(state.pressureMax,e.pressure);if(e.button===5||e.buttons&32)state.eraserSamples++;if(state.samples.length<8192)state.samples.push({type:e.type,x:e.clientX,y:e.clientY,pressure:e.pressure,tiltX:e.tiltX,tiltY:e.tiltY,button:e.button,buttons:e.buttons,pointerType:e.pointerType,isTrusted:e.isTrusted});panel.querySelector('output').textContent=`笔采样 ${state.trustedPenSamples} · 压力 ${state.pressureMin.toFixed(3)}—${state.pressureMax.toFixed(3)} · 笔尾 ${state.eraserSamples}`;}}if(!queued){queued=true;setTimeout(()=>{queued=false;void window.desktop.recordInputAudit(report());},300);}};for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])viewport.addEventListener(type,listener,true);panel.querySelector('button').onclick=save;void window.desktop.recordInputAudit(report());message('Wacom 实机验收：请在画布上实际绘画');};
