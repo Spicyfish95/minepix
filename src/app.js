@@ -346,12 +346,13 @@ function setBusy(value){busy=value||!!documentTransfer;syncInteraction();}
 function rememberPointer(event){pointer={clientX:event.clientX,clientY:event.clientY,inside:true,pointerType:event.pointerType,pressure:event.pressure,button:event.button,buttons:event.buttons};modifiers.alt=event.altKey;modifiers.shift=event.shiftKey;}
 function resetModifiers(){space=false;modifiers.alt=false;modifiers.shift=false;modifiers.grid=false;pointer=null;}
 function saveColorPreferences(){inputPreferences.right=rightButtonMode;localStorage.setItem(INPUT_KEY,JSON.stringify(inputPreferences));localStorage.setItem('pixel-studio-colors',JSON.stringify({foreground:color,background,rightButtonMode}));}
-function renderColors(){
+function renderColors({updateInteraction=true}={}){
   const target=paletteTargetColor();
   $('color').value=color.slice(0,7);$('background-color').value=background.slice(0,7);$('hex').value=target.toUpperCase();
   $('color').title='前景色 '+color.toUpperCase();$('background-color').title='背景色 '+background.toUpperCase();
   $('color-role').textContent='右键：'+(({erase:'擦除',background:'背景色',pan:'平移',eyedropper:'吸色'})[rightButtonMode]);
-  colorAdjustments?.update(target);renderPalette();syncInteraction();
+  colorAdjustments?.update(target);renderPalette();
+  if(updateInteraction)syncInteraction();
 }
 function paletteTargetIndex(){
   return paletteEditing&&paletteActive!==null&&paletteSelection.has(paletteActive)&&doc.palette[paletteActive]?paletteActive:null;
@@ -359,7 +360,7 @@ function paletteTargetIndex(){
 function paletteTargetColor(){const index=paletteTargetIndex();return index===null?color:doc.palette[index];}
 function syncPalettePanel(){const value=paletteTargetColor();$('hex').value=value.toUpperCase();colorAdjustments?.update(value);}
 function useForegroundForPattern(){if(brushSettings.shape!=='pattern'||brushSettings.patternMode==='brush')return;brushSettings.patternMode='brush';updateBrushControls();message('图案笔刷已切换为单色（前景色）；改回源对齐或落点对齐可恢复图案原色');}
-function setColor(value,index=null){if(modeOf(doc)==='indexed'){colorIndex=index!==null&&index<65536?index:createMapper(doc,doc.layers[li])(colorValue(normalizeColor(value))).index;}else if(modeOf(doc)==='grayscale')value='#'+grayPixel(colorValue(normalizeColor(value))).toString(16).padStart(8,'0');const next=normalizeColor(value);if(next!==color)useForegroundForPattern();color=next;saveColorPreferences();renderColors();}
+function setColor(value,index=null){if(modeOf(doc)==='indexed'){colorIndex=index!==null&&index<65536?index:createMapper(doc,doc.layers[li])(colorValue(normalizeColor(value))).index;}else if(modeOf(doc)==='grayscale')value='#'+grayPixel(colorValue(normalizeColor(value))).toString(16).padStart(8,'0');const next=normalizeColor(value);if(next!==color)useForegroundForPattern();color=next;saveColorPreferences();renderColors({updateInteraction:false});}
 function pickColor(value){const index=paletteTargetIndex();if(index!==null)setPaletteColor(index,value,{live:gesture?.kind==='eyedropper'});setColor(value,index);}
 function snapshotPaletteGesture(){return modeOf(doc)==='indexed'?snapshotDocument(doc):snapshotMetadata(doc);}
 function beginColorPick(event,node){gesture={kind:'eyedropper',pointerId:event.pointerId,node,oldSelection:selection,foreground:color,colorIndex,...(paletteTargetIndex()!==null?{before:snapshotPaletteGesture()}:{})};node.setPointerCapture(event.pointerId);}
@@ -378,17 +379,35 @@ async function pickScreenColor(){
 function pickCanvasColor(event){const raw=point(event,false);if(!insideTiledCanvas(doc,raw,tiledMode))return;const p=tiledPoint(doc,raw.x,raw.y,tiledMode),c=compositePixel(doc,fi,p.x,p.y);if(c[3])pickColor(fromRgba({r:c[0],g:c[1],b:c[2],a:c[3]}));}
 function swapColors(){const next=background;background=color;setColor(next);}
 function setBackground(value){const next=normalizeColor(value);if(next!==background)useForegroundForPattern();background=next;saveColorPreferences();renderColors();}
+const paletteSwatchesByColor=new Map();
+let foregroundSwatches=[];
+function syncPaletteForeground(el){
+ let next=[];
+ if(!paletteEditing){
+  if(modeOf(doc)==='indexed'){
+   const swatch=doc.palette[colorIndex];
+   if(swatch&&colorValue(swatch)===colorValue(color))next=[el.children[colorIndex]];
+  }else next=paletteSwatchesByColor.get(color)||[];
+ }
+ if(next===foregroundSwatches||next.length===foregroundSwatches.length&&next.every((node,i)=>node===foregroundSwatches[i]))return;
+ for(const node of foregroundSwatches)node.classList.remove('selected');
+ for(const node of next)node.classList.add('selected');
+ foregroundSwatches=next;
+}
 function renderPalette(){
  syncPalettePresetButton();
- const key=JSON.stringify(doc.palette)+color+colorIndex+modeOf(doc)+doc.transparentIndex;
- if(key===paletteDomKey)return;
+ const el=$('palette'),key=JSON.stringify(doc.palette)+modeOf(doc)+doc.transparentIndex;
+ if(key===paletteDomKey){syncPaletteForeground(el);return;}
  paletteDomKey=key;
  paletteSelection=new Set([...paletteSelection].filter(index=>index<doc.palette.length));
  if(paletteActive!==null&&!paletteSelection.has(paletteActive))paletteActive=null;
- const el=$('palette');el.replaceChildren();el.classList.toggle('editing',paletteEditing);
+ el.replaceChildren();el.classList.toggle('editing',paletteEditing);
+ paletteSwatchesByColor.clear();foregroundSwatches=[];
  doc.palette.forEach((c,index)=>{
   const b=document.createElement('button');b.type='button';b.className='swatch';b.dataset.index=index;b.style.background=c;
-  if(!paletteEditing&&(modeOf(doc)==='indexed'?index===colorIndex&&colorValue(c)===colorValue(color):c.toLowerCase()===color))b.classList.add('selected');
+  const normalized=c.toLowerCase();
+  if(!paletteSwatchesByColor.has(normalized))paletteSwatchesByColor.set(normalized,[]);
+  paletteSwatchesByColor.get(normalized).push(b);
   if(palettePicking()&&paletteSelection.has(index))b.classList.add('edit-selected');
   b.title=paletteEditing?'拖动经过即累积选择 · '+c:(modeOf(doc)==='indexed'?'索引 '+index+(index===doc.transparentIndex?'（透明槽）':'')+' · ':'')+c+' · 点击取色';
   b.setAttribute('aria-label',c);b.setAttribute('aria-pressed',String(palettePicking()&&paletteSelection.has(index)));
@@ -398,6 +417,7 @@ function renderPalette(){
  const outline=document.createElementNS('http://www.w3.org/2000/svg','svg');outline.setAttribute('class','palette-outline');outline.setAttribute('aria-hidden','true');el.append(outline);
  // 拖动与删除贴在选中高亮描边的右上/右下角，跟着选中范围走；操作行里不再保留这两个图标。
  if(!el.querySelector('.palette-edit-actions'))el.append(paletteEditActions());
+ syncPaletteForeground(el);
  syncPaletteSelection();
  syncPaletteEditActions();
 }
@@ -1809,6 +1829,7 @@ function renderEmptyDocument(){
  ctx.clearRect(0,0,canvas.width,canvas.height);octx.clearRect(0,0,overlay.width,overlay.height);
  $('preview').getContext('2d').clearRect(0,0,$('preview').width,$('preview').height);
  paletteDomKey=layerDomKey=timelineDomKey='';
+ paletteSwatchesByColor.clear();foregroundSwatches=[];
  $('palette').replaceChildren();$('layers').replaceChildren();$('timeline-grid').replaceChildren();
  syncTilesetPanel();
 }
