@@ -517,12 +517,113 @@ impl GifExport {
     }
 }
 
+// Serialize changes to remembered export folders with the corresponding manifest read.
+static QUICK_FOLDER_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn replace_folder_files(
+    folder: &Path,
+    files: &[(String, Vec<u8>)],
+    stale_frames: &[PathBuf],
+) -> io::Result<()> {
+    let stage = folder.join(format!(".minepix-export-{}", uuid::Uuid::new_v4()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(&stage)?;
+
+    let mut changes = Vec::new();
+    let result = (|| {
+        let incoming = stage.join("new");
+        let backups = stage.join("old");
+        fs::create_dir(&incoming)?;
+        fs::create_dir(&backups)?;
+        for (name, data) in files {
+            let target = folder.join(name);
+            check_output_file(&target)?;
+            let staged = incoming.join(name);
+            write_atomic(&staged, data)?;
+            #[cfg(unix)]
+            if let Ok(metadata) = fs::metadata(target) {
+                let file = fs::File::open(&staged)?;
+                file.set_permissions(metadata.permissions())?;
+                file.sync_all()?;
+            }
+        }
+
+        let mut replace = |target: PathBuf, staged: Option<PathBuf>| -> io::Result<()> {
+            let backup = backups.join(target.file_name().unwrap());
+            let original = match fs::symlink_metadata(&target) {
+                Ok(metadata) if metadata.is_file() || metadata.is_symlink() => {
+                    fs::rename(&target, &backup)?;
+                    Some(backup)
+                }
+                Ok(_) => return Err(invalid("导出文件路径无效")),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            };
+            changes.push((target, original, false));
+            if let Some(backup) = &changes.last().unwrap().1 {
+                let metadata = fs::symlink_metadata(backup)?;
+                if !metadata.is_file() && !metadata.is_symlink() {
+                    return Err(invalid("导出文件路径无效"));
+                }
+            }
+            if let Some(staged) = staged {
+                let (target, _, installed) = changes.last_mut().unwrap();
+                fs::rename(staged, target)?;
+                *installed = true;
+            }
+            Ok(())
+        };
+
+        for (name, _) in files {
+            if name == "animation.json" {
+                for path in stale_frames {
+                    replace(path.clone(), None)?;
+                }
+            }
+            replace(folder.join(name), Some(incoming.join(name)))?;
+        }
+        Ok(())
+    })();
+
+    if let Err(error) = result {
+        let mut rollback_error = None;
+        for (target, backup, installed) in changes.into_iter().rev() {
+            let restored = if let Some(backup) = backup {
+                fs::rename(backup, &target)
+            } else if installed {
+                fs::remove_file(&target)
+            } else {
+                Ok(())
+            };
+            if let Err(error) = restored {
+                rollback_error = Some(error);
+            }
+        }
+        if let Some(rollback_error) = rollback_error {
+            return Err(io::Error::other(format!(
+                "{error}；恢复旧文件失败：{rollback_error}。备份目录 {}", stage.display()
+            )));
+        }
+        let _ = fs::remove_dir_all(stage);
+        return Err(error);
+    }
+    if let Err(error) = fs::remove_dir_all(&stage) {
+        eprintln!("无法清理导出备份 {}：{error}", stage.display());
+    }
+    Ok(())
+}
+
 fn output_folder(
     parent: &Path,
     base: &str,
     files: &[(String, Vec<u8>)],
     destination: Option<&ExportDestination>,
-    stale_frames: &[PathBuf],
+    cleanup_sequence: bool,
 ) -> io::Result<PathBuf> {
     check_size(files.iter().map(|(_, bytes)| bytes.len() as u64).sum())?;
     if let Some(directory) = destination.and_then(|value| value.directory.as_deref()) {
@@ -538,17 +639,9 @@ fn output_folder(
     }
     if let Some(destination) = destination.filter(|value| value.silent) {
         let folder = destination.folder()?;
-        for (name, data) in files {
-            if name == "animation.json" {
-                for path in stale_frames {
-                    match fs::remove_file(path) {
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        result => result?,
-                    }
-                }
-            }
-            write_atomic(&folder.join(name), data)?;
-        }
+        let _transaction = QUICK_FOLDER_WRITE.lock().unwrap();
+        let stale_frames = if cleanup_sequence { obsolete_sequence_frames(folder, files) } else { Vec::new() };
+        replace_folder_files(folder, files, &stale_frames)?;
         return Ok(folder.to_path_buf());
     }
     let mut folder = parent.join(base);
@@ -617,12 +710,7 @@ pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<
         files.push((file, bytes));
     }
     files.push(("animation.json".into(), serde_json::to_vec_pretty(&json!({"format":"pixel-studio-png-sequence","version":1,"width":options.width,"height":options.height,"tags":options.tags,"frames":entries}))?));
-    let stale_frames = if let Some(destination) = options.destination.as_ref().filter(|value| value.silent) {
-        obsolete_sequence_frames(destination.folder()?, &files)
-    } else {
-        Vec::new()
-    };
-    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), &stale_frames)?;
+    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), true)?;
     Ok(json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"count":options.frames.len()}))
 }
 
@@ -771,7 +859,7 @@ pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>)->io::Re
         ));
     }
     let destination = ExportDestination::parse(options.get("destination"))?;
-    let folder = output_folder(parent, &base, &files, destination.as_ref(), &[])?;
+    let folder = output_folder(parent, &base, &files, destination.as_ref(), false)?;
     Ok(
         json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"image":image,"metadata":format!("{base}.{}",if format=="godot" {"tres"}else{"json"}),"sourceMetadata":format!("{base}.{}",if format=="native"{"json"}else{"pixpix.json"}),"engineFormat":format}),
     )
@@ -975,6 +1063,25 @@ mod tests {
         }))).unwrap().unwrap();
         assert_eq!(destination.directory.as_deref(), Some(directory.as_path()));
         assert_eq!(destination.file_path().unwrap(), target);
+    }
+
+    #[test]
+    fn quick_sequence_restores_previous_files_on_commit_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("walk-0001.png");
+        let manifest = root.path().join("animation.json");
+        let blocked = root.path().join("walk-0002.png");
+        fs::write(&target, b"old frame").unwrap();
+        fs::write(&manifest, b"old manifest").unwrap();
+        fs::create_dir(&blocked).unwrap();
+        let files = vec![("walk-0001.png".into(), b"new frame".to_vec()),
+                         ("animation.json".into(), b"new manifest".to_vec())];
+        // An external change can replace the stale file with a directory after the manifest scan.
+        assert!(replace_folder_files(root.path(), &files, &[blocked.clone()]).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"old frame");
+        assert_eq!(fs::read(&manifest).unwrap(), b"old manifest");
+        assert!(blocked.is_dir());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
     }
 
     #[test]
