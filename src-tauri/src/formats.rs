@@ -1,4 +1,4 @@
-use crate::storage::{check_size, read_file, write_atomic};
+use crate::storage::{AtomicOutput, check_size, read_file, write_atomic};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -95,7 +95,7 @@ pub fn png_rgba(bytes: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
     Ok((width, height, rgba))
 }
 
-fn check_animation(width: u32, height: u32, count: usize) -> io::Result<()> {
+pub(crate) fn check_animation(width: u32, height: u32, count: usize) -> io::Result<()> {
     if width == 0
         || height == 0
         || width > 4096
@@ -247,121 +247,176 @@ fn default_loop() -> bool {
     true
 }
 
-pub fn encode_gif(options: &AnimationOptions) -> io::Result<Vec<u8>> {
-    check_animation(options.width, options.height, options.frames.len())?;
-    if !(2..=256).contains(&options.colors)
-        || !["threshold", "matte"].contains(&options.alpha_mode.as_str())
-    {
-        return Err(invalid("GIF 色数或透明度设置无效"));
-    }
-    let matte = u32::from_str_radix(
-        options
-            .matte
-            .strip_prefix('#')
-            .filter(|value| value.len() == 6)
-            .ok_or_else(|| invalid("GIF 背景色无效"))?,
-        16,
-    )
-    .map_err(|_| invalid("GIF 背景色无效"))?;
-    let transparent = options.alpha_mode == "threshold";
-    let limit = options.colors - usize::from(transparent);
-    let mut output = Vec::new();
-    {
-        let mut encoder = gif::Encoder::new(
-            &mut output,
-            options.width as u16,
-            options.height as u16,
-            &[],
-        )
-        .map_err(|e| invalid(&e.to_string()))?;
-        if options.looping {
-            encoder
-                .set_repeat(gif::Repeat::Infinite)
-                .map_err(|e| invalid(&e.to_string()))?;
+struct GifEncoder<W: std::io::Write> {
+    encoder: gif::Encoder<W>,
+    width: u16,
+    height: u16,
+    colors: usize,
+    threshold: u8,
+    transparent: bool,
+    matte: u32,
+    elapsed: u32,
+    written: u32,
+}
+
+impl<W: std::io::Write> GifEncoder<W> {
+    fn new(output: W, options: &AnimationOptions, count: usize) -> io::Result<Self> {
+        check_animation(options.width, options.height, count)?;
+        if !(2..=256).contains(&options.colors)
+            || !["threshold", "matte"].contains(&options.alpha_mode.as_str())
+        {
+            return Err(invalid("GIF 色数或透明度设置无效"));
         }
-        let mut elapsed = 0u32;
-        let mut written = 0u32;
-        for frame in &options.frames {
-            if !(20..=10000).contains(&frame.duration)
-                || frame.rgba.len() != options.width as usize * options.height as usize * 4
-            {
-                return Err(invalid("GIF 帧时长或像素尺寸无效"));
+        let matte = u32::from_str_radix(
+            options
+                .matte
+                .strip_prefix('#')
+                .filter(|value| value.len() == 6)
+                .ok_or_else(|| invalid("GIF 背景色无效"))?,
+            16,
+        )
+        .map_err(|_| invalid("GIF 背景色无效"))?;
+        let transparent = options.alpha_mode == "threshold";
+        let width = options.width as u16;
+        let height = options.height as u16;
+        let mut encoder = gif::Encoder::new(output, width, height, &[])
+            .map_err(|error| invalid(&error.to_string()))?;
+        if options.looping {
+            encoder.set_repeat(gif::Repeat::Infinite).map_err(|error| invalid(&error.to_string()))?;
+        }
+        Ok(Self {
+            encoder, width, height, colors: options.colors, threshold: options.threshold,
+            transparent, matte, elapsed: 0, written: 0,
+        })
+    }
+
+    fn append(&mut self, pixels: &[u8], duration: u16) -> io::Result<()> {
+        if !(20..=10000).contains(&duration)
+            || pixels.len() != usize::from(self.width) * usize::from(self.height) * 4
+        {
+            return Err(invalid("GIF 帧时长或像素尺寸无效"));
+        }
+        let mut rgba = pixels.to_vec();
+        let transparent = self.transparent;
+        let limit = self.colors - usize::from(transparent);
+        let mut unique = HashMap::new();
+        let mut palette = Vec::new();
+        let mut exact = true;
+        for pixel in rgba.chunks_exact_mut(4) {
+            if transparent && pixel[3] <= self.threshold {
+                pixel[3] = 0;
+                continue;
             }
-            let mut rgba = frame.rgba.clone();
-            let mut unique = HashMap::new();
-            let mut palette = Vec::new();
-            let mut visible = Vec::new();
-            let mut exact = true;
-            for pixel in rgba.chunks_exact_mut(4) {
-                if transparent && pixel[3] <= options.threshold {
-                    pixel[3] = 0;
+            if !transparent {
+                let alpha = f32::from(pixel[3]) / 255.0;
+                for (index, shift) in [16, 8, 0].into_iter().enumerate() {
+                    pixel[index] = (f32::from(pixel[index]) * alpha
+                        + ((self.matte >> shift) & 255) as f32 * (1.0 - alpha))
+                        .round() as u8;
+                }
+            }
+            pixel[3] = 255;
+            let rgb = [pixel[0], pixel[1], pixel[2]];
+            if exact && !unique.contains_key(&rgb) {
+                unique.insert(rgb, unique.len());
+                palette.extend_from_slice(&rgb);
+                exact = unique.len() <= limit;
+            }
+        }
+        let mut indices = vec![0u8; rgba.len() / 4];
+        let offset = usize::from(transparent);
+        if exact {
+            for (index, pixel) in rgba.chunks_exact(4).enumerate() {
+                if pixel[3] != 0 {
+                    indices[index] = (unique[&[pixel[0], pixel[1], pixel[2]]] + offset) as u8;
+                }
+            }
+        } else {
+            // NeuQuant requires at least two entries. Keep only the requested number afterward.
+            let visible: Vec<_> = rgba.chunks_exact(4).filter(|pixel| pixel[3] != 0).flatten().copied().collect();
+            let quantizer = color_quant::NeuQuant::new(10, limit.max(2), &visible);
+            palette = quantizer.color_map_rgb();
+            palette.truncate(limit * 3);
+            for (index, pixel) in rgba.chunks_exact(4).enumerate() {
+                if pixel[3] == 0 {
                     continue;
                 }
-                if !transparent {
-                    let alpha = f32::from(pixel[3]) / 255.0;
-                    for (index, shift) in [16, 8, 0].into_iter().enumerate() {
-                        pixel[index] = (f32::from(pixel[index]) * alpha
-                            + ((matte >> shift) & 255) as f32 * (1.0 - alpha))
-                            .round() as u8;
-                    }
-                }
-                pixel[3] = 255;
-                let rgb = [pixel[0], pixel[1], pixel[2]];
-                if exact && !unique.contains_key(&rgb) {
-                    unique.insert(rgb, unique.len());
-                    palette.extend_from_slice(&rgb);
-                    exact = unique.len() <= limit;
-                }
-                visible.extend_from_slice(pixel);
+                let mapped = quantizer.index_of(pixel).min(limit - 1);
+                indices[index] = (mapped + offset) as u8;
             }
-            let mut indices = vec![0u8; rgba.len() / 4];
-            let offset = usize::from(transparent);
-            if exact {
-                for (index, pixel) in rgba.chunks_exact(4).enumerate() {
-                    if pixel[3] != 0 {
-                        indices[index] = (unique[&[pixel[0], pixel[1], pixel[2]]] + offset) as u8;
-                    }
-                }
-            } else {
-                // NeuQuant requires at least two entries. Keep only the requested number afterward.
-                let quantizer = color_quant::NeuQuant::new(10, limit.max(2), &visible);
-                palette = quantizer.color_map_rgb();
-                palette.truncate(limit * 3);
-                for (index, pixel) in rgba.chunks_exact(4).enumerate() {
-                    if pixel[3] == 0 {
-                        continue;
-                    }
-                    let mapped = quantizer.index_of(pixel).min(limit - 1);
-                    indices[index] = (mapped + offset) as u8;
-                }
-            }
-            if transparent {
-                palette.splice(0..0, [0, 0, 0]);
-            }
-            while palette.len() < 6 {
-                palette.extend_from_slice(&[0, 0, 0]);
-            }
-            elapsed += u32::from(frame.duration);
-            let rounded = (elapsed + 5) / 10;
-            let delay = rounded - written;
-            written = rounded;
-            let encoded = gif::Frame {
-                width: options.width as u16,
-                height: options.height as u16,
-                delay: delay as u16,
-                dispose: gif::DisposalMethod::Background,
-                transparent: transparent.then_some(0),
-                palette: Some(palette),
-                buffer: std::borrow::Cow::Owned(indices),
-                ..Default::default()
-            };
-            encoder
-                .write_frame(&encoded)
-                .map_err(|e| invalid(&e.to_string()))?;
         }
+        if transparent {
+            palette.splice(0..0, [0, 0, 0]);
+        }
+        while palette.len() < 6 {
+            palette.extend_from_slice(&[0, 0, 0]);
+        }
+        self.elapsed += u32::from(duration);
+        let rounded = (self.elapsed + 5) / 10;
+        let delay = rounded - self.written;
+        self.written = rounded;
+        let encoded = gif::Frame {
+            width: self.width,
+            height: self.height,
+            delay: delay as u16,
+            dispose: gif::DisposalMethod::Background,
+            transparent: transparent.then_some(0),
+            palette: Some(palette),
+            buffer: std::borrow::Cow::Owned(indices),
+            ..Default::default()
+        };
+        self.encoder.write_frame(&encoded).map_err(|error| invalid(&error.to_string()))
     }
+
+    fn finish(self) -> io::Result<W> {
+        self.encoder.into_inner()
+    }
+}
+
+pub fn encode_gif(options: &AnimationOptions) -> io::Result<Vec<u8>> {
+    let mut encoder = GifEncoder::new(Vec::new(), options, options.frames.len())?;
+    for frame in &options.frames {
+        encoder.append(&frame.rgba, frame.duration)?;
+    }
+    let output = encoder.finish()?;
     check_size(output.len() as u64)?;
     Ok(output)
+}
+
+pub(crate) struct GifExport {
+    encoder: GifEncoder<std::io::BufWriter<fs::File>>,
+    output: AtomicOutput,
+    target: PathBuf,
+    remaining: usize,
+    count: usize,
+}
+
+impl GifExport {
+    pub(crate) fn create(target: PathBuf, options: &AnimationOptions, count: usize) -> io::Result<Self> {
+        let (output, file) = AtomicOutput::create(&target)?;
+        let encoder = GifEncoder::new(std::io::BufWriter::new(file), options, count)?;
+        Ok(Self { encoder, output, target, remaining: count, count })
+    }
+
+    pub(crate) fn append(&mut self, rgba: &[u8], duration: u16) -> io::Result<()> {
+        if self.remaining == 0 {
+            return Err(invalid("GIF 帧数超出声明范围"));
+        }
+        self.encoder.append(rgba, duration)?;
+        let writer = self.encoder.encoder.get_ref();
+        check_size(writer.get_ref().metadata()?.len() + writer.buffer().len() as u64)?;
+        self.remaining -= 1;
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> io::Result<Value> {
+        if self.remaining != 0 {
+            return Err(invalid("GIF 导出缺少帧"));
+        }
+        let file = self.encoder.finish()?.into_inner().map_err(|error| error.into_error())?;
+        self.output.commit(file)?;
+        Ok(json!({"filePath":self.target,"directory":self.target.parent(),"count":self.count}))
+    }
 }
 
 fn output_folder(
@@ -662,6 +717,38 @@ mod tests {
         assert_eq!(&second.buffer[..4], &[0, 255, 0, 255]);
         assert!(reader.read_next_frame().unwrap().is_none());
     }
+
+    #[test]
+    fn gif_stream_commits_only_after_all_frames() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("animation.gif");
+        let options: AnimationOptions = serde_json::from_value(json!({
+            "width":2,"height":1,"frames":[
+                {"duration":25,"rgba":[255,0,0,255,0,0,255,0]},
+                {"duration":35,"rgba":[0,255,0,255,0,0,0,0]}
+            ],"colors":4
+        })).unwrap();
+        let first_frame = &options.frames[0];
+        fs::write(&target, b"original").unwrap();
+
+        let mut incomplete = GifExport::create(target.clone(), &options, 2).unwrap();
+        incomplete.append(&first_frame.rgba, first_frame.duration).unwrap();
+        assert!(incomplete.finish().is_err());
+        let mut canceled = GifExport::create(target.clone(), &options, 2).unwrap();
+        canceled.append(&first_frame.rgba, first_frame.duration).unwrap();
+        drop(canceled);
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+
+        let mut complete = GifExport::create(target.clone(), &options, 2).unwrap();
+        for frame in &options.frames {
+            complete.append(&frame.rgba, frame.duration).unwrap();
+        }
+        assert_eq!(complete.finish().unwrap()["count"], 2);
+        assert_eq!(fs::read(target).unwrap(), encode_gif(&options).unwrap());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn sequence_export_import_and_path_boundary() {
         let root = tempfile::tempdir().unwrap();

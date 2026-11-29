@@ -147,6 +147,7 @@ export async function initializeDesktop(){
  }});
  bridge.recentThumbs=async paths=>recentThumbnails(await call('recentFiles'),paths);
  bridge.exportAnimation=options=>exports.animation(options);
+ bridge.exportGif=(options,frames)=>exports.gif(options,frames);
  bridge.exportAseprite=(document,destination)=>exports.aseprite(document,destination);
  bridge.save=(...args)=>exports.save(...args);
  bridge.exportSheetMetadata=options=>exports.sheet(options,true);

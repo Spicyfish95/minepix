@@ -5,6 +5,7 @@ export default {
 "快捷导出": "Quick export",
 "选择导出目录失败：": "Failed to choose export directory: ",
 "导出帧已不存在，请重新配置导出": "An exported frame no longer exists; configure export again",
+"导出期间项目已切换": "The active project changed during export",
 "导出标签已不存在，请重新配置导出": "The exported tag no longer exists; configure export again",
 "导出目录无效或不存在": "The export directory is invalid or missing",
 "缺少静默导出文件路径": "Missing quick export file path",

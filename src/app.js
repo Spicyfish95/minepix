@@ -2485,7 +2485,9 @@ async function exportDialog(defaultMode='png'){
     const animated=['gif','sequence'].includes(v.mode),indices=v.mode==='gif'?animationIndices(doc,v.scope,frameSelection,v.direction):scopeFrames(doc,v.scope,frameSelection),cols=Math.min(+v.columns||1,indices.length),rows=Math.ceil(indices.length/cols),scale=+v.scale;
     if(['sheet','metadata','sheet-pair'].includes(v.mode))layerPlan();
     const layout=['sheet','metadata','sheet-pair'].includes(v.mode)?(()=>{const m=atlasMetadata(layerPlan().document,indices,{columns:cols,scale,...sheetOptions(form)});return{width:m.size.w,height:m.size.h};})():{width:doc.width*scale,height:doc.height*scale};const w=layout.width,h=layout.height;
-    if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');if(w>16384||h>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
+    if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
+    if(v.format==='gif'&&(w>4096||h>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
+    if(w>16384||h>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
   });
   if(!values){if($('modal').returnValue==='normal-map')await normalMapDialog();return;}
   const options={...values,...readOptions(),frame:fi,selectedFrames:[...frameSelection],layerIds:['sheet','metadata','sheet-pair'].includes(values.mode)?layerPlan().indices.map(index=>doc.layers[index].id):[]};
@@ -2526,13 +2528,30 @@ async function performExport(values,destination){
   const metadata=isSheet?{...atlasMetadata(layers.document,indices,{columns:cols,scale,...sheet}),layerScope:values.layerScope,sourceLayers:layers.sourceLayers}:null;
   const width=metadata?.size.w||doc.width*scale,height=metadata?.size.h||doc.height*scale,animated=['gif','sequence'].includes(mode);
   if(animated&&indices.length>256)throw new Error('动画输出最多 256 帧，请缩小范围或使用非往返方向');
+  if(values.format==='gif'&&(width>4096||height>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
   if(width>16384||height>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
   const animationOptions={destination,colors:+values.colors||256,threshold:values.threshold===undefined?127:+values.threshold,alphaMode:values.alphaMode||'threshold',matte:values.matte||'#ffffff',loop:values.repeat==='loop'};
   if(animated){
     if(!window.desktop)throw new Error('动画导出请使用 桌面版');
     const format=mode==='gif'?values.format:mode,output=document.createElement('canvas');output.width=width;output.height=height;
-    const context=output.getContext('2d',{willReadFrequently:format==='gif'});context.imageSmoothingEnabled=false;const frames=[];
-    for(const sourceIndex of indices){context.clearRect(0,0,width,height);context.drawImage(frameCanvas(sourceIndex),0,0,width,height);frames.push({duration:doc.frames[sourceIndex].duration,sourceIndex,...(format==='gif'?{rgba:context.getImageData(0,0,width,height).data}:format==='webp'?{webp:await canvasBytes(output,'image/webp',1)}:{png:await canvasBytes(output)})});await new Promise(resolve=>setTimeout(resolve,0));}
+    const context=output.getContext('2d',{willReadFrequently:format==='gif'});context.imageSmoothingEnabled=false;
+    const sourceDocument=doc;
+    const drawFrame=index=>{
+      if(doc!==sourceDocument)throw new Error('导出期间项目已切换');
+      context.clearRect(0,0,width,height);
+      context.drawImage(frameCanvas(index),0,0,width,height);
+    };
+    if(format==='gif'){
+      const frames=(function*(){
+        for(const index of indices){
+          drawFrame(index);
+          yield {duration:sourceDocument.frames[index].duration,rgba:context.getImageData(0,0,width,height).data};
+        }
+      })();
+      return window.desktop.exportGif({...animationOptions,width,height,name:sourceDocument.name,count:indices.length},frames);
+    }
+    const frames=[];
+    for(const sourceIndex of indices){drawFrame(sourceIndex);frames.push({duration:sourceDocument.frames[sourceIndex].duration,sourceIndex,...(format==='webp'?{webp:await canvasBytes(output,'image/webp',1)}:{png:await canvasBytes(output)})});await new Promise(resolve=>setTimeout(resolve,0));}
     if(format==='webp')return saveData(encodeAnimatedWebp(frames,width,height,values.repeat==='loop',true),'webp',doc.name,true,destination);
     return window.desktop.exportAnimation({...animationOptions,format,name:doc.name,width,height,frames,tags:animationTags(doc,indices)});
   }

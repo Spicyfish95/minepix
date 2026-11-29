@@ -355,6 +355,7 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
                 }
             }
             tauri::WindowEvent::Destroyed => {
+                state.gif_exports.lock().unwrap().remove(&label);
                 state.windows.destroyed(&label);
                 if state.windows.editors.lock().unwrap().is_empty() {
                     if let Some(overlay) = handle.get_webview_window("screen-capture") {

@@ -26,6 +26,7 @@ struct Backend {
     files: Mutex<files::Files>,
     locale: Mutex<String>,
     dirty: Mutex<std::collections::HashMap<String, bool>>,
+    gif_exports: Mutex<std::collections::HashMap<String, (String, formats::GifExport)>>,
     windows: windows::Windows,
     updates: updater::Updates,
 }
@@ -49,6 +50,18 @@ fn export_dialog(state: &Backend, destination: Option<&formats::ExportDestinatio
         Some(directory) => picker.set_directory(directory),
         None => picker,
     }
+}
+
+async fn gif_target(state: &Backend, destination: Option<&formats::ExportDestination>, name: &str) -> Result<Option<PathBuf>, String> {
+    if let Some(target) = formats::export_target(destination, name, "gif").map_err(|error| error.to_string())? {
+        return Ok(Some(target));
+    }
+    Ok(export_dialog(state, destination)
+        .add_filter("GIF", &["gif"])
+        .set_file_name(format!("{}.gif", formats::safe_base(name)))
+        .save_file()
+        .await
+        .map(|chosen| chosen.path().to_path_buf()))
 }
 
 fn save_dialog_target(default: &std::path::Path) -> (Option<PathBuf>, String) {
@@ -144,7 +157,8 @@ async fn export_packed(request:tauri::ipc::Request<'_>,window:tauri::WebviewWind
     let tauri::ipc::InvokeBody::Raw(bytes)=request.body()else{return Err("导出需要原始字节".into())};
     let packet=binary_packet::Packet::parse(bytes).map_err(|error|error.to_string())?;
     let method=packet.metadata["method"].as_str().ok_or("导出类型缺失")?.to_owned();
-    if !["save","saveImageProject","exportAseprite","exportAnimation","exportSheet","exportSheetMetadata"].contains(&method.as_str()){return Err("不支持的二进制导出".into());}
+    if !["save","saveImageProject","exportAseprite","exportAnimation","exportSheet","exportSheetMetadata",
+        "exportGifStart","exportGifFrame","exportGifFinish","exportGifCancel"].contains(&method.as_str()){return Err("不支持的二进制导出".into());}
     let args:Vec<Value>=serde_json::from_value(packet.metadata["args"].clone()).map_err(|error|error.to_string())?;
     desktop_action(method,args,window,state,packet.payloads.into_iter().map(<[u8]>::to_vec).collect()).await
 }
@@ -611,6 +625,49 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             storage::write_atomic(&target, &bytes).map_err(io_error)?;
             Ok(json!({"filePath":target,"directory":target.parent()}))
         }
+        "exportGifStart" => {
+            let value = args.first().ok_or("动画参数缺失")?;
+            let options: formats::AnimationOptions =
+                serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+            let count = value["count"].as_u64().and_then(|value| usize::try_from(value).ok())
+                .ok_or("GIF 帧数无效")?;
+            formats::check_animation(options.width, options.height, count).map_err(io_error)?;
+            let destination = formats::ExportDestination::parse(value.get("destination")).map_err(io_error)?;
+            let Some(target) = gif_target(&state, destination.as_ref(), &options.name).await? else {
+                return Ok(Value::Null);
+            };
+            let mut exports = state.gif_exports.lock().unwrap();
+            if exports.contains_key(window.label()) {
+                return Err("当前窗口已有 GIF 导出".into());
+            }
+            let export = formats::GifExport::create(target, &options, count).map_err(io_error)?;
+            let token = uuid::Uuid::new_v4().to_string();
+            exports.insert(window.label().into(), (token.clone(), export));
+            Ok(json!(token))
+        }
+        "exportGifFrame" | "exportGifFinish" | "exportGifCancel" => {
+            let mut exports = state.gif_exports.lock().unwrap();
+            let key = window.label();
+            let token = text(&args, 0);
+            if exports.get(key).is_none_or(|(active, _)| active != token) {
+                return if method == "exportGifCancel" { Ok(Value::Null) } else { Err("GIF 导出已结束".into()) };
+            }
+            if method == "exportGifFrame" {
+                let result = (|| {
+                    let duration = args.get(1).and_then(Value::as_u64)
+                        .and_then(|value| u16::try_from(value).ok()).ok_or("GIF 帧时长无效")?;
+                    let pixels = payloads.first().ok_or("GIF 帧像素缺失")?;
+                    exports.get_mut(key).unwrap().1.append(pixels, duration).map_err(io_error)
+                })();
+                if result.is_err() {
+                    exports.remove(key);
+                }
+                return result.map(|()| Value::Null);
+            }
+            let (_, export) = exports.remove(key).unwrap();
+            drop(exports);
+            if method == "exportGifFinish" { export.finish().map_err(io_error) } else { Ok(Value::Null) }
+        }
         "exportAnimation" => {
             let value = args.first().ok_or("动画参数缺失")?;
             let mut options: formats::AnimationOptions =
@@ -622,18 +679,8 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             let destination = formats::ExportDestination::parse(value.get("destination")).map_err(io_error)?;
             match value["format"].as_str() {
                 Some("gif") => {
-                    let target = if let Some(target) = formats::export_target(destination.as_ref(), &options.name, "gif").map_err(io_error)? {
-                        target
-                    } else {
-                        let Some(chosen) = export_dialog(&state, destination.as_ref())
-                            .add_filter("GIF", &["gif"])
-                            .set_file_name(format!("{}.gif", formats::safe_base(&options.name)))
-                            .save_file()
-                            .await
-                        else {
-                            return Ok(Value::Null);
-                        };
-                        chosen.path().to_path_buf()
+                    let Some(target) = gif_target(&state, destination.as_ref(), &options.name).await? else {
+                        return Ok(Value::Null);
                     };
                     storage::write_atomic(
                         &target,
@@ -851,6 +898,7 @@ pub fn run() {
                 files: Mutex::new(files),
                 locale: Mutex::new("zh".into()),
                 dirty: Mutex::new(std::collections::HashMap::new()),
+                gif_exports: Mutex::default(),
                 windows: windows::Windows::default(),
                 updates,
             });
