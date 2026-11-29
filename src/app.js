@@ -341,7 +341,8 @@ function brushPresets(){const trigger=uiQuery('[data-action=brush-presets]');$('
 function applyBrushPreset(preset){
  const {name,size,...settings}=clone(preset);brush=Math.min(MAX_BRUSH_SIZE,Math.max(1,Math.round(size)||1));brushSettings={...brushSettings,...settings,patternMode:settings.patternMode||'destination'};updateBrushControls();message('已应用笔刷预设：'+name);
 }
-function setBusy(value){busy=value;syncInteraction();}
+let documentTransfer=null;
+function setBusy(value){busy=value||!!documentTransfer;syncInteraction();}
 function rememberPointer(event){pointer={clientX:event.clientX,clientY:event.clientY,inside:true,pointerType:event.pointerType,pressure:event.pressure,button:event.button,buttons:event.buttons};modifiers.alt=event.altKey;modifiers.shift=event.shiftKey;}
 function resetModifiers(){space=false;modifiers.alt=false;modifiers.shift=false;modifiers.grid=false;pointer=null;}
 function saveColorPreferences(){inputPreferences.right=rightButtonMode;localStorage.setItem(INPUT_KEY,JSON.stringify(inputPreferences));localStorage.setItem('pixel-studio-colors',JSON.stringify({foreground:color,background,rightButtonMode}));}
@@ -1888,6 +1889,7 @@ async function importSheetManifest(file,newTab=false){
 }
 function existingProjectTab(path){return path&&documentTabs.items.find(item=>item.state.filePath===path);}
 async function importFile(file,newTab=false,claimedId){
+  if(documentTransfer)throw new Error('请等待文档窗口交接完成');
   if(newTab&&(file.type==='project'||file.type==='aseprite')){
     const existing=existingProjectTab(file.filePath);
     if(existing){switchDocument(existing.id);return;}
@@ -2997,14 +2999,30 @@ async function recover(){
   const record=await window.desktop.loadRecovery(copy.id);
   replaceDocument(validateDocument(record.document??JSON.parse(record.data)),false,record.filePath,documentId);
 }
+function finishDocumentTransfer(token){
+ if(documentTransfer!==token)return;
+ documentTransfer=null;
+ setBusy(false);
+}
+for(const type of ['pointerdown','click','keydown','contextmenu'])onUI(type,event=>{
+ if(documentTransfer){event.preventDefault();event.stopImmediatePropagation();}
+},true);
+window.desktop?.onProjectTransferEnd?.(finishDocumentTransfer);
 function wireDocumentState(state){return{...state,frameSelection:[...state.frameSelection]};}
 window.desktop?.onDocumentRequest(async(operation,data)=>{
+ if(operation==='remove') {
+  if(!documentTransfer||documentTransfer!==data.transfer)throw new Error('文档交接已结束');
+ } else if(documentTransfer)throw new Error('请等待文档窗口交接完成');
  if(operation==='take-all'){if($('modal').open){$('modal').close('cancel');await new Promise(resolve=>setTimeout(resolve,0));}resetInteraction('关闭独立窗口');}
- if(busy||gesture||shapeSession||celGesture||$('modal').open||projectSaves.size&&operation!=='close-check')throw new Error('请先完成文档中的当前操作或等待保存完成');
+ if(operation!=='remove'&&(busy||gesture||shapeSession||celGesture||$('modal').open||projectSaves.size&&operation!=='close-check'))throw new Error('请先完成文档中的当前操作或等待保存完成');
  documentTabs.save(captureDocumentState());
  if(operation==='close-check')return requestClose(false);
- if(operation==='take')return wireDocumentState(documentTabs.get(data.id));
- if(operation==='take-all')return documentTabs.items.map(item=>wireDocumentState(item.state));
+ if(operation==='take'||operation==='take-all'){
+  const state=operation==='take'?wireDocumentState(documentTabs.get(data.id)):documentTabs.items.map(item=>wireDocumentState(item.state));
+  documentTransfer=data.transfer;
+  setBusy(true);
+  return state;
+ }
  if(operation==='adopt'){
   if(data.replace)documentTabs.items=[];
   for(const raw of data.states){const state=structuredClone(raw);state.frameSelection=new Set(state.frameSelection);hydrateLinks(state.doc);documentTabs.add(state);}
@@ -3012,6 +3030,7 @@ window.desktop?.onDocumentRequest(async(operation,data)=>{
   restoreDocumentState(documentTabs.get(ids.at(-1)));return true;
  }
  if(operation==='remove'){
+  finishDocumentTransfer(data.transfer);
   const active=documentId===data.id,next=documentTabs.remove(data.id);if(!documentTabs.items.length){if(data.keepWindow)enterEmptyState();else setDirty(false);return{empty:true};}if(active)restoreDocumentState(next);else{renderDocumentTabs();setDirty(dirty);}return{empty:false};
  }
  throw new Error('未知文档传递操作');

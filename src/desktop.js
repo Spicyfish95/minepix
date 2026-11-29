@@ -164,6 +164,7 @@ export async function initializeDesktop(){
  bridge.claimProject=(path,id)=>call('claimProject',path,id);
  bridge.releaseProject=id=>call('releaseProject',id);
  bridge.onProjectFocus=callback=>subscribe('project:focus',callback);
+ bridge.onProjectTransferEnd=callback=>subscribe('project:transfer-end',callback);
  bridge.decodeGif=async bytes=>unpackProjectReadPacket(await invokeBackend('decode_gif_packed',bytes),{typed:true});
  bridge.onOpenFile=callback=>subscribe('open-file-data',callback);
  bridge.onDocumentRequest=callback=>subscribe('editor:request',async({requestId,operation,data})=>{

@@ -255,47 +255,45 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
         }
         "detachDocument" => {
             let id = args.first().ok_or("缺少文档标识")?.clone();
-            let document = state
-                .windows
-                .request(&window, "take", json!({"id":id}))
-                .await?;
-            let child = state
-                .windows
-                .create(window.app_handle(), window.label())
-                .await?;
-            if let Err(error) = state
-                .windows
-                .request(&child, "adopt", json!({"states":[document],"replace":true}))
-                .await
-            {
-                state.windows.allow_close(child.label());
-                let _ = child.close();
-                return Err(error);
+            let transfer = uuid::Uuid::new_v4().to_string();
+            let result = async {
+                let document = state.windows.request(&window, "take", json!({"id":id,"transfer":transfer})).await?;
+                let child = state.windows.create(window.app_handle(), window.label()).await?;
+                if let Err(error) = state.windows.request(&child, "adopt", json!({"states":[document],"replace":true})).await {
+                    state.windows.allow_close(child.label());
+                    let _ = child.close();
+                    return Err(error);
+                }
+                state.windows.move_projects(window.label(), child.label(), id.as_str());
+                state.windows.remove_document(&window, id, &transfer).await?;
+                Ok(json!(child.label()))
+            }.await;
+            if result.is_err() {
+                let _ = windows::event(&window, "project:transfer-end", json!(transfer));
             }
-            state.windows.move_projects(window.label(), child.label(), id.as_str());
-            state.windows.remove_document(&window, id).await?;
-            Ok(json!(child.label()))
+            result
         }
         "moveDocument" => {
             let options = args.first().ok_or("缺少文档移动参数")?;
-            let source = window
-                .app_handle()
+            let source = window.app_handle()
                 .get_webview_window(options["owner"].as_str().ok_or("文档来源无效")?)
                 .ok_or("文档来源窗口已关闭")?;
             if source.label() == window.label() {
                 return Err("来源与目标窗口相同".into());
             }
-            let document = state
-                .windows
-                .request(&source, "take", json!({"id":options["id"]}))
-                .await?;
-            state.windows.request(&window,"adopt",json!({"states":[document],"beforeId":options["beforeId"],"after":options["after"]})).await?;
-            state.windows.move_projects(source.label(), window.label(), options["id"].as_str());
-            state
-                .windows
-                .remove_document(&source, options["id"].clone())
-                .await?;
-            Ok(json!(true))
+            let id = options["id"].clone();
+            let transfer = uuid::Uuid::new_v4().to_string();
+            let result = async {
+                let document = state.windows.request(&source, "take", json!({"id":id,"transfer":transfer})).await?;
+                state.windows.request(&window,"adopt",json!({"states":[document],"beforeId":options["beforeId"],"after":options["after"]})).await?;
+                state.windows.move_projects(source.label(), window.label(), id.as_str());
+                state.windows.remove_document(&source, id, &transfer).await?;
+                Ok(json!(true))
+            }.await;
+            if result.is_err() {
+                let _ = windows::event(&source, "project:transfer-end", json!(transfer));
+            }
+            result
         }
         "appInfo" => Ok(json!({
             "version": window.app_handle().package_info().version.to_string(), "packaged": !cfg!(debug_assertions),

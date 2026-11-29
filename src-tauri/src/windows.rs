@@ -207,7 +207,7 @@ impl Windows {
         }
     }
 
-    pub async fn remove_document(&self, window: &WebviewWindow, id: Value) -> Result<(), String> {
+    pub async fn remove_document(&self, window: &WebviewWindow, id: Value, transfer: &str) -> Result<(), String> {
         let detached = self
             .editors
             .lock()
@@ -215,7 +215,7 @@ impl Windows {
             .get(window.label())
             .is_some_and(|editor| editor.home.is_some());
         let result = self
-            .request(window, "remove", json!({"id":id,"keepWindow":!detached}))
+            .request(window, "remove", json!({"id":id,"keepWindow":!detached,"transfer":transfer}))
             .await?;
         if detached && result["empty"] == true {
             self.allow_close(window.label());
@@ -243,12 +243,18 @@ impl Windows {
                 })
         };
         if let Some(target) = target.and_then(|target| app.get_webview_window(&target)) {
-            let states = self.request(&window, "take-all", json!({})).await?;
-            self.request(&target, "adopt", json!({"states":states}))
-                .await?;
-            self.move_projects(label, target.label(), None);
-            self.allow_close(label);
-            window.close().map_err(|error| error.to_string())?;
+            let transfer = uuid::Uuid::new_v4().to_string();
+            let result = async {
+                let states = self.request(&window, "take-all", json!({"transfer":transfer})).await?;
+                self.request(&target, "adopt", json!({"states":states})).await?;
+                self.move_projects(label, target.label(), None);
+                self.allow_close(label);
+                window.close().map_err(|error| error.to_string())
+            }.await;
+            if result.is_err() {
+                let _ = event(&window, "project:transfer-end", json!(transfer));
+            }
+            result?;
         } else {
             event(&window, "command", json!("request-close"))?;
         }
