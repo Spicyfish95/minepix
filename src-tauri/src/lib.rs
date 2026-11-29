@@ -613,7 +613,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 None
             };
             Ok(export_dialog(&state, destination.as_ref()).pick_folder().await
-                .map(|chosen| json!(chosen.path())).unwrap_or(Value::Null))
+                .map(|chosen| json!(files::path_text(chosen.path()))).unwrap_or(Value::Null))
         }
         "save" => {
             use base64::Engine;
@@ -655,7 +655,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             };
             storage::write_atomic(&target, &data).map_err(io_error)?;
             Ok(if destination.is_some() {
-                json!({"filePath":target,"directory":target.parent()})
+                json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text)})
             } else {
                 json!(true)
             })
@@ -683,7 +683,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 return Err("导出目标已在编辑器中打开，请选择其他文件".into());
             }
             storage::write_atomic(&target, &bytes).map_err(io_error)?;
-            Ok(json!({"filePath":target,"directory":target.parent()}))
+            Ok(json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text)}))
         }
         "exportGifStart" => {
             let value = args.first().ok_or("动画参数缺失")?;
@@ -747,7 +747,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                         &formats::encode_gif(&options).map_err(io_error)?,
                     )
                     .map_err(io_error)?;
-                    Ok(json!({"filePath":target,"directory":target.parent(),"count":options.frames.len()}))
+                    Ok(json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text),"count":options.frames.len()}))
                 }
                 Some("sequence") => {
                     let parent = if let Some(parent) = formats::export_parent(destination.as_ref()).map_err(io_error)? {

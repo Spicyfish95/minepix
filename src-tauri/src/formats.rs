@@ -125,6 +125,11 @@ impl ExportDestination {
             .map(|value| serde_json::from_value::<Self>(value.clone()))
             .transpose()?;
         if let Some(value) = destination.as_mut() {
+            for path in [&mut value.directory, &mut value.file_path, &mut value.folder, &mut value.image_path].into_iter().flatten() {
+                if let Some(text) = path.to_str() {
+                    *path = crate::files::native_path(text);
+                }
+            }
             if value.directory.as_ref().is_some_and(|path| path.as_os_str().is_empty()) {
                 value.directory = None;
             }
@@ -508,7 +513,7 @@ impl GifExport {
         }
         let file = self.encoder.finish()?.into_inner().map_err(|error| error.into_error())?;
         self.output.commit(file)?;
-        Ok(json!({"filePath":self.target,"directory":self.target.parent(),"count":self.count}))
+        Ok(json!({"filePath":crate::files::path_text(&self.target),"directory":self.target.parent().map(crate::files::path_text),"count":self.count}))
     }
 }
 
@@ -618,7 +623,7 @@ pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<
         Vec::new()
     };
     let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), &stale_frames)?;
-    Ok(json!({"directory":folder.parent(),"folder":folder,"count":options.frames.len()}))
+    Ok(json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"count":options.frames.len()}))
 }
 
 pub fn read_sequence(
@@ -768,7 +773,7 @@ pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>)->io::Re
     let destination = ExportDestination::parse(options.get("destination"))?;
     let folder = output_folder(parent, &base, &files, destination.as_ref(), &[])?;
     Ok(
-        json!({"directory":folder.parent(),"folder":folder,"image":image,"metadata":format!("{base}.{}",if format=="godot" {"tres"}else{"json"}),"sourceMetadata":format!("{base}.{}",if format=="native"{"json"}else{"pixpix.json"}),"engineFormat":format}),
+        json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"image":image,"metadata":format!("{base}.{}",if format=="godot" {"tres"}else{"json"}),"sourceMetadata":format!("{base}.{}",if format=="native"{"json"}else{"pixpix.json"}),"engineFormat":format}),
     )
 }
 
@@ -800,7 +805,7 @@ pub fn export_sheet_metadata_bytes(image:&Path,target:&Path,options:&Value,png:O
         .ok_or_else(|| invalid("图集元数据无效"))?.clone();
     metadata.insert("image".into(), json!(crate::files::basename(image)));
     crate::storage::write_json(target, &metadata)?;
-    Ok(json!({"filePath":target,"directory":target.parent(),"imagePath":image,"image":crate::files::basename(image)}))
+    Ok(json!({"filePath":crate::files::path_text(target),"directory":target.parent().map(crate::files::path_text),"imagePath":crate::files::path_text(image),"image":crate::files::basename(image)}))
 }
 
 #[cfg(test)]
@@ -953,6 +958,23 @@ mod tests {
             assert!(export_sequence(root.path(), &serde_json::from_value(value.clone()).unwrap()).is_err());
         }
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_destinations_roundtrip_file_uris_for_non_utf8_paths() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(std::ffi::OsStr::from_bytes(b"art-\xff"));
+        fs::create_dir(&directory).unwrap();
+        let target = directory.join("work.gif");
+        let destination = ExportDestination::parse(Some(&json!({
+            "directory":crate::files::path_text(&directory),
+            "filePath":crate::files::path_text(&target),
+            "silent":true
+        }))).unwrap().unwrap();
+        assert_eq!(destination.directory.as_deref(), Some(directory.as_path()));
+        assert_eq!(destination.file_path().unwrap(), target);
     }
 
     #[test]
