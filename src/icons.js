@@ -1,4 +1,4 @@
-import {uiGet,uiAll,uiQuery} from './ui-surfaces.js';
+import {uiGet,uiAll} from './ui-surfaces.js';
 // One 24 px grid, 1.7 px strokes, and currentColor across the whole interface.
 export const ICONS = {
  pin:'<path d="m15 3 6 6-4 1-3 5-2-2-7 7m4-9 5-3 1-4M8 10l6 6"/>',
@@ -178,7 +178,7 @@ export function decorateInterface(){
   uiAll('.document-tab>button:last-child').forEach(button=>{button.title='关闭文档';button.setAttribute('aria-label','关闭文档');setButtonIcon(button,'tab-close');});
   const plus=uiGet('document-menu-trigger');if(plus){plus.title='新建或打开文档';plus.setAttribute('aria-label','新建或打开文档');plus.classList.add('icon-button');setButtonIcon(plus,'plus-small');}
   uiAll('[data-heading-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',iconMarkup(el.dataset.headingIcon)));
-  const close=uiQuery('[aria-label="关闭"]');setButtonIcon(close,'close');
+  uiAll('#modal .modal-heading > button, #error-dialog .modal-heading > button').forEach(button=>setButtonIcon(button,'close'));
   uiAll('.modal-actions button').forEach(button=>button.insertAdjacentHTML('afterbegin',iconMarkup(button.value==='ok'?'check':'close')));
   setButtonIcon(uiGet('add-color'),'plus','添加到色板');
 }

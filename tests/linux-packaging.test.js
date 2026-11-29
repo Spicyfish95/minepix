@@ -29,6 +29,12 @@ test('Linux Tauri 配置构建 AppImage 与 deb 并复用跨平台前端构建',
  assert.equal(pkg.scripts['package:linux'],'tauri build --config src-tauri/tauri.linux.conf.json');
 });
 
+test('编辑器授予通知插件初始化所需的权限查询',async()=>{
+ const {windows,permissions}=await readJson('src-tauri/capabilities/editor.json');
+ assert.deepEqual(windows,['main','editor-*','panel-*']);
+ assert.deepEqual(permissions.filter(permission=>permission.startsWith('notification:')),['notification:allow-is-permission-granted']);
+});
+
 test('GitHub release 与 rust-cache 工作流覆盖 Windows 与 Linux 并行构建及统一发布',async()=>{
  const release=await readFile(new URL('../.github/workflows/release.yml',import.meta.url),'utf8');
  const cache=await readFile(new URL('../.github/workflows/rust-cache.yml',import.meta.url),'utf8');
