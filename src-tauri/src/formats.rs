@@ -517,6 +517,7 @@ fn output_folder(
     base: &str,
     files: &[(String, Vec<u8>)],
     destination: Option<&ExportDestination>,
+    stale_frames: &[PathBuf],
 ) -> io::Result<PathBuf> {
     check_size(files.iter().map(|(_, bytes)| bytes.len() as u64).sum())?;
     if let Some(directory) = destination.and_then(|value| value.directory.as_deref()) {
@@ -533,6 +534,14 @@ fn output_folder(
     if let Some(destination) = destination.filter(|value| value.silent) {
         let folder = destination.folder()?;
         for (name, data) in files {
+            if name == "animation.json" {
+                for path in stale_frames {
+                    match fs::remove_file(path) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        result => result?,
+                    }
+                }
+            }
             write_atomic(&folder.join(name), data)?;
         }
         return Ok(folder.to_path_buf());
@@ -558,6 +567,30 @@ fn output_folder(
     result
 }
 
+fn obsolete_sequence_frames(folder: &Path, current: &[(String, Vec<u8>)]) -> Vec<PathBuf> {
+    let Ok(bytes) = read_file(&folder.join("animation.json")) else { return Vec::new() };
+    let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else { return Vec::new() };
+    if manifest["format"] != "pixel-studio-png-sequence" || manifest["version"] != 1 {
+        return Vec::new();
+    }
+    let Some(entries) = manifest["frames"].as_array().filter(|entries| !entries.is_empty() && entries.len() <= 256)
+    else { return Vec::new() };
+    let Some(base) = entries[0]["file"].as_str().and_then(|file| file.strip_suffix("-0001.png"))
+    else { return Vec::new() };
+    if entries.iter().enumerate().any(|(index, entry)| entry["file"] != format!("{base}-{:04}.png", index + 1)) {
+        return Vec::new();
+    }
+    entries.iter().filter_map(|entry| {
+        let name = entry["file"].as_str()?;
+        if current.iter().any(|(file, _)| crate::files::key(file) == crate::files::key(name)) {
+            return None;
+        }
+        sibling(folder, name).ok()?;
+        let path = folder.join(name);
+        fs::symlink_metadata(&path).ok()?.file_type().is_file().then_some(path)
+    }).collect()
+}
+
 pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<Value> {
     check_animation(options.width, options.height, options.frames.len())?;
     let base = safe_base(&options.name);
@@ -579,7 +612,12 @@ pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<
         files.push((file, bytes));
     }
     files.push(("animation.json".into(), serde_json::to_vec_pretty(&json!({"format":"pixel-studio-png-sequence","version":1,"width":options.width,"height":options.height,"tags":options.tags,"frames":entries}))?));
-    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref())?;
+    let stale_frames = if let Some(destination) = options.destination.as_ref().filter(|value| value.silent) {
+        obsolete_sequence_frames(destination.folder()?, &files)
+    } else {
+        Vec::new()
+    };
+    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), &stale_frames)?;
     Ok(json!({"directory":folder.parent(),"folder":folder,"count":options.frames.len()}))
 }
 
@@ -728,7 +766,7 @@ pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>)->io::Re
         ));
     }
     let destination = ExportDestination::parse(options.get("destination"))?;
-    let folder = output_folder(parent, &base, &files, destination.as_ref())?;
+    let folder = output_folder(parent, &base, &files, destination.as_ref(), &[])?;
     Ok(
         json!({"directory":folder.parent(),"folder":folder,"image":image,"metadata":format!("{base}.{}",if format=="godot" {"tres"}else{"json"}),"sourceMetadata":format!("{base}.{}",if format=="native"{"json"}else{"pixpix.json"}),"engineFormat":format}),
     )
@@ -915,6 +953,26 @@ mod tests {
             assert!(export_sequence(root.path(), &serde_json::from_value(value.clone()).unwrap()).is_err());
         }
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn quick_sequence_removes_only_obsolete_manifest_frames() {
+        let root = tempfile::tempdir().unwrap();
+        let frame = json!({"duration":100,"png":STANDARD.encode(png())});
+        let mut options: AnimationOptions = serde_json::from_value(json!({
+            "name":"walk","width":2,"height":1,"frames":[frame,frame,frame]
+        })).unwrap();
+        let result = export_sequence(root.path(), &options).unwrap();
+        let folder = PathBuf::from(result["folder"].as_str().unwrap());
+        fs::write(folder.join("walk-0004.png"), b"unrelated").unwrap();
+        options.frames.pop();
+        options.destination = Some(ExportDestination {
+            directory: None, silent: true, folder: Some(folder.clone()), file_path: None, image_path: None,
+        });
+        export_sequence(root.path(), &options).unwrap();
+        assert_eq!(read_sequence_manifest(&folder.join("animation.json")).unwrap()["files"].as_array().unwrap().len(), 2);
+        assert!(!folder.join("walk-0003.png").exists());
+        assert_eq!(fs::read(folder.join("walk-0004.png")).unwrap(), b"unrelated");
     }
 
     #[test]
