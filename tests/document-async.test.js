@@ -14,7 +14,7 @@ const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
 function editor(){
  const documentTabs=new DocumentStore(),doc=createDocument(2,2,'A');
- const state={documentId:'a',doc,boardRevision:0,savedBoardRevision:0,dirty:false,filePath:'a.pix',saved:0,historyState:{revision:0}};
+ const state={documentId:'a',doc,boardRevision:0,savedBoardRevision:0,dirty:false,filePath:'a.pix',imageVersion:null,saved:0,historyState:{revision:0}};
  documentTabs.add(state);
  const context={...state,documentTabs,projectSaves:new Map(),snapshotProject,fi:0,rememberSaveFormat:()=>{},localStorage:{},busy:false,gesture:null,shapeSession:null,space:false,tool:'pencil',modifiers:{alt:false},history:{revision:0},crypto,
   imageMime,encodeReference,addReference,moveReference,resizeReference,stop:()=>{},message:()=>{},render:()=>{},renderDocumentTabs:()=>{},renderReferenceBoard:()=>{},boardMessage:()=>{},scheduleRecovery:()=>{},flushRecovery:async()=>{},showError:()=>{},boardPanel:()=>({querySelector:()=>({})}),boardView:()=>({zoom:1}),boardApplyView:()=>{}};
@@ -195,6 +195,32 @@ test('单图保存绑定发起时当前帧，等待选择路径时切帧不会�
  const context=editor(),pending=deferred();context.doc.frames.push(structuredClone(context.doc.frames[0]));context.fi=1;let frame;
  context.window.desktop.saveProject=async(_snapshot,_name,_saveAs,_path,index)=>{frame=index;return pending.promise;};
  const saving=context.saveProject(true);context.fi=0;pending.resolve({filePath:'current.png',name:'current',singleImage:true});assert.equal(await saving,true);assert.equal(frame,1);assert.equal(context.filePath,'current.png');
+});
+
+test('关联图片未编辑时无需写入，编辑后保存回原路径',async()=>{
+ const context=editor();context.filePath='a.png';context.imageVersion='opened';
+ const calls=[];
+ context.window.desktop.saveProject=async(...args)=>{
+  calls.push(args);
+  return {filePath:'a.png',name:'a',singleImage:true,imageVersion:'saved'};
+ };
+ assert.equal(await context.saveProject(),true);assert.equal(calls.length,0);
+ context.dirty=true;context.history.revision=1;
+ assert.equal(await context.saveProject(),true);
+ assert.equal(calls[0][2],false);assert.equal(calls[0][3],'a.png');
+ assert.equal(context.imageVersion,'saved');assert.equal(context.dirty,false);
+});
+
+test('图片有多帧时可从保存提示改为另存 PIX',async()=>{
+ const context=editor();context.filePath='a.png';context.imageVersion='opened';
+ context.dirty=true;context.doc.frames.push(structuredClone(context.doc.frames[0]));
+ context.modal=async()=>({destination:'pix'});
+ context.window.desktop.saveProject=async(snapshot,_name,saveAs)=>{
+  assert.equal(snapshot.frames.length,2);assert.equal(saveAs,true);
+  return {filePath:'a.pix',name:'a'};
+ };
+ assert.equal(await context.saveProject(),true);
+ assert.equal(context.filePath,'a.pix');assert.equal(context.imageVersion,null);
 });
 
 for(const [name,revision,saved,boardRevision,savedBoardRevision,expected]of [

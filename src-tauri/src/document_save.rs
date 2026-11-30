@@ -1,7 +1,20 @@
 use std::{io,path::Path};
 use serde_json::json;
-pub const FORMATS: &[&str] = &["pix","aseprite","ase","png","webp","jpg","jpeg","svg","ico","gif"];
-pub const IMAGES: &[&str] = &["png","webp","jpg","jpeg","svg","ico","gif"];
+pub const FORMATS: &[&str] = &["pix","aseprite","ase","png","webp","jpg","jpeg","bmp","svg","ico","gif"];
+pub const IMAGES: &[&str] = &["png","webp","jpg","jpeg","bmp","svg","ico","gif"];
+pub const LINKED_RASTERS: &[&str] = &["png","webp","jpg","jpeg","bmp"];
+
+pub fn supports_source_save(format: &str, bytes: &[u8]) -> bool {
+    match format {
+        "png" => png::Decoder::new(io::Cursor::new(bytes)).read_info()
+            .is_ok_and(|reader| reader.info().animation_control.is_none()),
+        "webp" => image_webp::WebPDecoder::new(io::Cursor::new(bytes))
+            .is_ok_and(|reader| !reader.is_animated()),
+        "jpg" | "jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+        "bmp" => bytes.starts_with(b"BM"),
+        _ => false,
+    }
+}
 pub fn format(path: &Path) -> io::Result<String> {
     let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     if !FORMATS.contains(&extension.as_str()) { return Err(io::Error::new(io::ErrorKind::InvalidInput,"不支持的保存格式")); }
@@ -21,6 +34,18 @@ mod tests {
     fn supported_extensions_match_chosen_file_not_default() {
         for extension in FORMATS { assert_eq!(format(Path::new(&format!("image.{}",extension.to_uppercase()))).unwrap(),*extension); }
         assert!(format(Path::new("image.exe")).is_err());assert!(format(Path::new("no-extension")).is_err());
+    }
+    #[test]
+    fn animated_png_is_not_a_linked_single_image() {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_animated(2, 0).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[1, 2, 3, 255]).unwrap();
+        writer.write_image_data(&[4, 5, 6, 255]).unwrap();
+        writer.finish().unwrap();
+        assert!(!supports_source_save("png", &bytes));
     }
     #[test]
     fn gif_is_encoded_as_one_frame_without_animation_loop() {

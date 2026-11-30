@@ -408,7 +408,12 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 let mut projects = state.windows.projects.lock().unwrap();
                 let owner = projects.owner(&path).cloned();
                 if owner.is_none() {
-                    state.files.lock().unwrap().watch_project(&native).map_err(io_error)?;
+                    let mut files = state.files.lock().unwrap();
+                    if let Some(expected) = args.get(2).filter(|value| !value.is_null()) {
+                        files.claim_open_image(&native, expected).map_err(io_error)?;
+                    } else {
+                        files.watch_project(&native).map_err(io_error)?;
+                    }
                     projects.claim(&path, window.label(), id);
                 }
                 owner

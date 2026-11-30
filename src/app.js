@@ -122,7 +122,7 @@ doc.palette=palettePreset().colors;
 let paletteEditing=false,paletteSelection=new Set(),paletteActive=null,paletteDrag=null,paletteColorInput=null,paletteColorTarget=null,contextMenu=null,paletteRemap=null,paletteLibraryId=palettePreset().id,paletteImportName='';
 // Aseprite 对齐：可配置网格独立于像素网格，设置保存在本机。
 let gridSettings=loadGrid(localStorage),menuEnabledKey='',menuCheckedKey='';
-let documentId=crypto.randomUUID(),filePath=null,closePending=false;
+let documentId=crypto.randomUUID(),filePath=null,imageVersion=null,closePending=false;
 const documentTabs=new DocumentStore();
 const closedDocuments=[];
 let background='#171b2b',rightButtonMode='erase';
@@ -1791,7 +1791,7 @@ async function confirmDiscard(closing=false){
   if(answer.discard){if(filePath)await window.desktop?.discardRecovery(filePath);setDirty(false);return true;}
   return await saveProject()&&documentId===target&&!dirty&&!gesture&&!shapeSession;
 }
-function captureDocumentState(){return{documentId,doc,fi,li,selection,previousSelection,zoom,pan:{...pan},dirty,saved,boardRevision,savedBoardRevision,filePath,historyState:history.capture(),paletteUI:capturePaletteUI(),frameSelection:new Set(frameSelection),frameAnchor,celRange,celAnchor:{...celAnchor},view:{viewport:{w:viewport.clientWidth,h:viewport.clientHeight},grid:$('grid').checked,onion:$('onion').checked,range:$('play-range').value,direction:$('play-direction').value,once:$('play-once').checked,timeline:$('timeline-mode').value}};}
+function captureDocumentState(){return{documentId,doc,fi,li,selection,previousSelection,zoom,pan:{...pan},dirty,saved,boardRevision,savedBoardRevision,filePath,imageVersion,historyState:history.capture(),paletteUI:capturePaletteUI(),frameSelection:new Set(frameSelection),frameAnchor,celRange,celAnchor:{...celAnchor},view:{viewport:{w:viewport.clientWidth,h:viewport.clientHeight},grid:$('grid').checked,onion:$('onion').checked,range:$('play-range').value,direction:$('play-direction').value,once:$('play-once').checked,timeline:$('timeline-mode').value}};}
 let documentOverflowObserver,lastDocumentTabActive;
 function renderDocumentTabs(){
  documentTabs.save(captureDocumentState());renderWelcome();const host=$('document-tabs');let overflow=host.querySelector('.document-overflow'),menu=host.querySelector('.document-overflow-menu');
@@ -1855,18 +1855,18 @@ function renderEmptyDocument(){
 function enterEmptyState(){
  stop();onionCache.clear();frameCache.clear();referenceCache.clear();
  documentTabs.items=[];documentTabs.active=null;
- documentId=crypto.randomUUID();filePath=null;dirty=false;selection=null;previousSelection=null;
+ documentId=crypto.randomUUID();filePath=imageVersion=null;dirty=false;selection=null;previousSelection=null;
  history.reset();saved=history.revision;boardRevision=0;savedBoardRevision=0;
  window.desktop?.activateDocument(null);
  render();
 }
-function restoreDocumentState(state){activeSliceId=null;stopPreview();stop();onionCache.clear();frameCache.clear();referenceCache.clear();({documentId,doc,fi,li,selection,previousSelection,zoom,pan,dirty,saved,boardRevision,savedBoardRevision,filePath,frameSelection,frameAnchor,celRange,celAnchor}=state);if(state.view.viewport)pan={x:pan.x+(viewport.clientWidth-state.view.viewport.w)/2,y:pan.y+(viewport.clientHeight-state.view.viewport.h)/2};history.restore(state.historyState);restorePaletteUI(state.paletteUI);documentTabs.active=documentId;window.desktop?.activateDocument(filePath);$('grid').checked=state.view.grid;$('onion').checked=state.view.onion;$('timeline-mode').value=state.view.timeline;setDirty(dirty);render();$('play-range').value=state.view.range;$('play-direction').value=state.view.direction;$('play-once').checked=state.view.once;place();draw();}
+function restoreDocumentState(state){activeSliceId=null;stopPreview();stop();onionCache.clear();frameCache.clear();referenceCache.clear();({documentId,doc,fi,li,selection,previousSelection,zoom,pan,dirty,saved,boardRevision,savedBoardRevision,filePath,frameSelection,frameAnchor,celRange,celAnchor}=state);imageVersion=state.imageVersion??null;if(state.view.viewport)pan={x:pan.x+(viewport.clientWidth-state.view.viewport.w)/2,y:pan.y+(viewport.clientHeight-state.view.viewport.h)/2};history.restore(state.historyState);restorePaletteUI(state.paletteUI);documentTabs.active=documentId;window.desktop?.activateDocument(filePath);$('grid').checked=state.view.grid;$('onion').checked=state.view.onion;$('timeline-mode').value=state.view.timeline;setDirty(dirty);render();$('play-range').value=state.view.range;$('play-direction').value=state.view.direction;$('play-once').checked=state.view.once;place();draw();}
 function switchDocument(id){if(id===documentId)return;if(busy||gesture||shapeSession||celGesture||$('modal').open){message('请先完成当前操作');return;}documentTabs.save(captureDocumentState());if(dirty)void flushRecovery();restoreDocumentState(documentTabs.get(id));}
 async function closeDocumentTab(id=documentId){if(busy||gesture||shapeSession||celGesture||$('modal').open)return;switchDocument(id);if(documentId!==id||!await confirmDiscard(true)||documentId!==id)return;await flushRecovery();if(documentId!==id||dirty||gesture||shapeSession||projectSaves.has(id))return;closedDocuments.push(captureDocumentState());if(closedDocuments.length>10)closedDocuments.shift();const next=documentTabs.remove(id);if(next)restoreDocumentState(next);else enterEmptyState();pruneDocumentCaches();await window.desktop?.releaseProject?.(id);}
 async function reopenDocument(){
  const state=closedDocuments.at(-1);
  if(!state)return message('没有可重开的文档');
- if(state.filePath&&window.desktop?.claimProject&&!await window.desktop.claimProject(state.filePath,state.documentId))return;
+ if(state.filePath&&window.desktop?.claimProject&&!await window.desktop.claimProject(state.filePath,state.documentId,state.imageVersion))return;
  closedDocuments.splice(closedDocuments.indexOf(state),1);
  state.dirty=state.historyState.revision!==state.saved||state.boardRevision!==state.savedBoardRevision;
  documentTabs.save(captureDocumentState());documentTabs.add(state);restoreDocumentState(state);scheduleRecovery();message('已重开关闭的文档');
@@ -1892,12 +1892,12 @@ async function recentDialog(){
  if(values&&entries.length){const file=await window.desktop.openRecent(entries[+values.index].path,true);await importFile(file,true);}
 }
 async function newDocument(){const defaults={...DEFAULT_APPLICATION,...JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}'),...(clipboard?{width:clipboard.w,height:clipboard.h}:{})};const values=await modal('新建像素项目','<label>项目名称 <input type="text" name="name" value="未命名" maxlength="100" required></label><label>宽度 <input type="number" name="width" value="'+defaults.width+'" min="1" required></label><label>高度 <input type="number" name="height" value="'+defaults.height+'" min="1" required></label><p>宽高需为正整数；可用尺寸取决于内存与图像格式。</p>');if(values){const next=createDocument(+values.width,+values.height,values.name);next.palette=palettePreset().colors;next.frames[0].duration=defaults.duration;next.canvasBackground=validateCanvasBackground(defaults.canvasBackground||DEFAULT_CANVAS_BACKGROUND);replaceDocument(next,false,null,crypto.randomUUID(),true);}}
-function replaceDocument(value,isSaved=true,nextPath=null,id=crypto.randomUUID(),newTab=false,paletteUI=null){
+function replaceDocument(value,isSaved=true,nextPath=null,id=crypto.randomUUID(),newTab=false,paletteUI=null,nextImageVersion=null){
   activeSliceId=null;
   if(textSession)cancelTextSession();
   if(newTab)documentTabs.save(captureDocumentState());
   if(dirty)void flushRecovery();
-  stopPreview();stop();onionCache.clear();frameCache.clear();referenceCache.clear();restorePaletteUI(paletteUI||{id:listPaletteLibrary().find(entry=>entry.colors.length===value.palette.length&&entry.colors.every((color,index)=>normalizeColor(color)===normalizeColor(value.palette[index])))?.id||'',remap:null});doc=value;documentId=id;filePath=nextPath;window.desktop?.activateDocument(filePath);fi=0;li=doc.layers.length-1;selection=null;previousSelection=null;frameSelection=new Set([0]);frameAnchor=0;celRange=null;celAnchor={frame:0,layer:li};$('timeline-mode').value='frames';$('play-range').value='all';$('play-direction').value='tag';$('play-once').checked=false;history.reset();boardRevision=0;savedBoardRevision=0;saved=isSaved?history.revision:-1;setDirty(!isSaved);if(newTab)documentTabs.add(captureDocumentState());else documentTabs.replace(captureDocumentState());pruneDocumentCaches();render();fit();scheduleRecovery();
+  stopPreview();stop();onionCache.clear();frameCache.clear();referenceCache.clear();restorePaletteUI(paletteUI||{id:listPaletteLibrary().find(entry=>entry.colors.length===value.palette.length&&entry.colors.every((color,index)=>normalizeColor(color)===normalizeColor(value.palette[index])))?.id||'',remap:null});doc=value;documentId=id;filePath=nextPath;imageVersion=nextImageVersion;window.desktop?.activateDocument(filePath);fi=0;li=doc.layers.length-1;selection=null;previousSelection=null;frameSelection=new Set([0]);frameAnchor=0;celRange=null;celAnchor={frame:0,layer:li};$('timeline-mode').value='frames';$('play-range').value='all';$('play-direction').value='tag';$('play-once').checked=false;history.reset();boardRevision=0;savedBoardRevision=0;saved=isSaved?history.revision:-1;setDirty(!isSaved);if(newTab)documentTabs.add(captureDocumentState());else documentTabs.replace(captureDocumentState());pruneDocumentCaches();render();fit();scheduleRecovery();
 }
 async function requestClose(closeWindow=true){
   if(closePending)return;
@@ -1934,8 +1934,9 @@ async function importSheetManifest(file,newTab=false){
 function existingProjectTab(path){return path&&documentTabs.items.find(item=>item.state.filePath===path);}
 async function importFile(file,newTab=false,claimedId){
   if(documentTransfer)throw new Error('请等待文档窗口交接完成');
-  if(newTab&&(file.type==='project'||file.type==='aseprite')){
-    const existing=existingProjectTab(file.filePath);
+  const imagePath=file.type==='image'&&file.imageVersion?file.sourcePath:null;
+  if(newTab&&(file.type==='project'||file.type==='aseprite'||imagePath)){
+    const existing=existingProjectTab(imagePath||file.filePath);
     if(existing){switchDocument(existing.id);return;}
   }
   if(file.rawProject){
@@ -1948,7 +1949,12 @@ async function importFile(file,newTab=false,claimedId){
   if(file.type==='aseprite'){const next=validateDocument(file.doc);replaceDocument(next,!!file.filePath,file.filePath||null,claimedId||crypto.randomUUID(),newTab);message('已打开 Aseprite '+(next.colorMode||'rgba').toUpperCase()+(file.warnings?.length?' · '+file.warnings.join('；'):''));return;}
   if(file.type==='sheet-manifest')return importSheetManifest(file,newTab);
   if(file.type==='sequence')return importPngSequence(file,newTab);
-  if(file.type==='project'){const next=validateDocument(file.document??JSON.parse(file.data));replaceDocument(next,true,file.filePath||null,claimedId||crypto.randomUUID(),newTab);message('项目已打开');const copy=file.filePath&&await window.desktop?.recoveryForPath(file.filePath);if(copy){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const answer=await modal('恢复未保存内容？',`<p>${file.name} 有意外关闭时留下的未保存副本。是否恢复？</p>`,null,null,{confirm:'恢复'});if(answer){const restored=await window.desktop.loadRecovery(copy.id);replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,restored.filePath,documentId);message('已恢复未保存内容');}else await window.desktop.discardRecovery(file.filePath);}return;}
+  if(file.type==='project'){
+    const next=validateDocument(file.document??JSON.parse(file.data));
+    replaceDocument(next,true,file.filePath||null,claimedId||crypto.randomUUID(),newTab);
+    message('项目已打开');
+    return offerFileRecovery(file.filePath,documentId);
+  }
   if(file.type==='gif'){
     setBusy(true);stop();
     try{
@@ -1957,7 +1963,29 @@ async function importFile(file,newTab=false,claimedId){
       if(answer){replaceDocument(result.doc,false,null,crypto.randomUUID(),newTab);message(`已导入 GIF · ${result.doc.frames.length} 帧`);}
     }finally{setBusy(false);}return;
   }
-  const next=await rasterImportDocument(file,{modal,$,showError});if(next){replaceDocument(next,false,null,crypto.randomUUID(),newTab);message(`已导入 ${next.frames.length} 帧`);}
+  const imported=await rasterImportDocument(file,{modal,$,showError});
+  if(!imported)return;
+  const id=crypto.randomUUID(),path=imported.unchanged?imagePath:null;
+  if(path&&!await window.desktop.claimProject(path,id,file.imageVersion))return;
+  try{
+    replaceDocument(imported.document,!!path,path,id,newTab,null,path?file.imageVersion:null);
+    if(path){message('图像已打开');await offerFileRecovery(path,id);}
+    else message(`已导入 ${imported.document.frames.length} 帧`);
+  }finally{
+    if(path&&!documentTabs.items.some(item=>item.id===id))await window.desktop.releaseProject(id);
+  }
+}
+async function offerFileRecovery(path,id){
+  const copy=path&&await window.desktop?.recoveryForPath(path);
+  if(!copy||documentId!==id)return;
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  if(documentId!==id)return;
+  const answer=await modal('恢复未保存内容？','<p>此文件有意外关闭时留下的未保存副本。是否恢复？</p>',null,null,{confirm:'恢复'});
+  if(!answer){await window.desktop.discardRecovery(path);return;}
+  const restored=await window.desktop.loadRecovery(copy.id);
+  if(documentId!==id)return;
+  replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,path,id,false,null,imageVersion);
+  message('已恢复未保存内容');
 }
 async function saveData(data,kind,name,binary=['bmp','gif','ico','jpeg','jpg','png','webp'].includes(kind),destination){if(window.desktop)return window.desktop.save(data,kind,name,binary,...(destination?[destination]:[]));const blob=new Blob([binary?(data instanceof Uint8Array?data:Uint8Array.from(atob(data),c=>c.charCodeAt(0))):data]);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name+'.'+(kind==='project'?'pix':kind);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;}
 const projectSaves=new Map();
@@ -1967,17 +1995,25 @@ async function saveProject(saveAs=false){
   const target=documentId,revision=history.revision,referenceRevision=boardRevision,snapshot=snapshotProject(doc),path=filePath,frameIndex=fi;
   const pending=(async()=>{
    try{
+    if(!saveAs&&imageVersion){
+     if(!dirty)return true;
+     if(snapshot.layers.length>1||snapshot.frames.length>1||snapshot.references?.length||snapshot.slices?.length){
+      const choice=await modal('保存单张图片','<p>原图格式只保存当前帧的可见合成图像。另存为 PIX 可保留图层、动画和参考图。</p><label>保存方式<select name="destination"><option value="pix">另存为 PIX</option><option value="image">保存回原图片</option></select></label>');
+      if(!choice)return false;
+      saveAs=choice.destination==='pix';
+     }
+    }
     message('正在后台保存项目…');
     const result=window.desktop?await window.desktop.saveProject(snapshot,snapshot.name,saveAs,path,frameIndex,target):await saveData(documentJSON(snapshot),'project',snapshot.name);
     if(!result){message('已取消保存');return false;}
     if(window.desktop)rememberSaveFormat(localStorage,result.filePath);
     if(documentId===target){
-     if(window.desktop){filePath=result.filePath;doc.name=result.name;window.desktop.activateDocument(filePath);}
+     if(window.desktop){filePath=result.filePath;imageVersion=result.imageVersion??null;doc.name=result.name;window.desktop.activateDocument(filePath);}
      saved=revision;savedBoardRevision=referenceRevision;changed();render();await flushRecovery();message(result.singleImage?(dirty?'当前帧图像已保存，仍有新的未保存更改':'当前帧图像已保存'):(dirty?'项目已保存，仍有新的未保存更改':'项目已保存')+(result.aseRgba?' · ASE已转为RGBA；PIX可保留16位索引':''));
     }else{
      const state=documentTabs.items.find(item=>item.id===target)?.state;
      if(state){
-      if(window.desktop){state.filePath=result.filePath;state.doc.name=result.name;}
+      if(window.desktop){state.filePath=result.filePath;state.imageVersion=result.imageVersion??null;state.doc.name=result.name;}
       state.saved=revision;state.savedBoardRevision=referenceRevision;state.dirty=state.historyState.revision!==revision||state.boardRevision!==referenceRevision;
       renderDocumentTabs();window.desktop?.setDirty(dirty||documentTabs.items.some(item=>item.state.dirty));await flushRecovery(state);
      }

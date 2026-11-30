@@ -162,7 +162,7 @@ export async function initializeDesktop(){
  bridge.open=(mode,deferProject=false)=>callOpened('open',[mode??null],deferProject);
  bridge.startupFiles=(deferProject=false)=>callOpened('startupFiles',[],deferProject);
  bridge.loadOpenedProject=file=>resolveOpened(file);
- bridge.claimProject=(path,id)=>call('claimProject',path,id);
+ bridge.claimProject=(path,id,expectedVersion=null)=>call('claimProject',path,id,expectedVersion);
  bridge.releaseProject=id=>call('releaseProject',id);
  bridge.onProjectFocus=callback=>subscribe('project:focus',callback);
  bridge.onProjectTransferEnd=callback=>subscribe('project:transfer-end',callback);

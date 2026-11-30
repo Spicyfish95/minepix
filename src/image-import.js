@@ -147,5 +147,5 @@ export async function rasterImportDocument(file,{modal,$,showError}){
   if(!selectedRaster)blitRaster(target,source,r,{x:0,y:0,w:r.w,h:r.h});
   next.frames.push({duration:plan.duration,cels:[rgbaPixels(target.data)]});
  }
- return next;
+ return {document:next,unchanged:selectedRaster===original};
 }

@@ -18,7 +18,7 @@ pub struct RecentFile {
     pub file_stamp: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Debug)]
 struct FileVersion {
     len: u64,
     modified: std::time::SystemTime,
@@ -237,6 +237,18 @@ impl Files {
         Ok(())
     }
 
+    pub(crate) fn claim_open_image(&mut self, path: &Path, expected: &Value) -> io::Result<()> {
+        let actual = file_version(path)?;
+        if expected.as_str() != Some(&format!("{actual:?}")) {
+            return Err(error("图像已被外部修改或替换，请重新打开"));
+        }
+        self.add_recent(path)?;
+        let text = path_text(path);
+        self.selected.insert(text.clone());
+        self.versions.insert(key(&text), actual);
+        Ok(())
+    }
+
     pub(crate) fn forget_project(&mut self, path: &str) {
         self.versions.remove(&key(path));
     }
@@ -368,7 +380,17 @@ impl Files {
             };
         }
         let text = path_text(&path);
-        let value = decode_bytes(&basename(&path), &read_file(&path)?, Some(&text))?;
+        let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        let before = crate::document_save::LINKED_RASTERS.contains(&extension.as_str())
+            .then(|| file_version(&path)).transpose()?;
+        let bytes = read_file(&path)?;
+        let mut value = decode_bytes(&basename(&path), &bytes, Some(&text))?;
+        if let Some(version) = before.filter(|_| crate::document_save::supports_source_save(&extension, &bytes)) {
+            if file_version(&path)? != version {
+                return Err(error("图像已被外部修改或替换，请重新打开"));
+            }
+            value["imageVersion"] = json!(format!("{version:?}"));
+        }
         if value["type"] == "project" || value["type"] == "aseprite" {
             self.selected.insert(text);
             self.add_recent(&path)?;
@@ -434,7 +456,10 @@ impl Files {
         let result = self.save_encoded(window, target, &name, &bytes);
         if let Some(path) = previous { self.active.insert(window.into(), path); } else { self.active.remove(window); }
         let mut result = result?;
-        result["singleImage"] = json!(true);result["format"] = json!(format);Ok(result)
+        result["singleImage"] = json!(true);result["format"] = json!(format);
+        let version = &self.versions[&key(&path_text(target))];
+        result["imageVersion"] = json!(format!("{version:?}"));
+        Ok(result)
     }
 
     fn save_encoded(&mut self, window: &str, target: &Path, name: &str, bytes: &[u8]) -> io::Result<Value> {
@@ -451,6 +476,31 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opened_image_accepts_its_original_version_and_protects_external_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("sprite.png");
+        let mut files = Files::new(root.path().join("settings")).unwrap();
+        let make = |rgba: &[u8]| crate::formats::encode_raster("png", 1, 1, rgba).unwrap();
+        fs::write(&target, make(&[123, 45, 67, 1])).unwrap();
+        let opened = files.open_for_transfer(&target).unwrap();
+        assert!(opened["imageVersion"].is_string());
+        assert!(files.recent().unwrap().is_empty());
+        files.claim_open_image(&target, &opened["imageVersion"]).unwrap();
+        assert_eq!(files.recent().unwrap().len(), 1);
+        let updated = make(&[11, 217, 125, 17]);
+        let saved = files.save_image("main", &target, &updated).unwrap();
+        assert!(saved["imageVersion"].is_string());
+        assert_ne!(saved["imageVersion"], opened["imageVersion"]);
+        assert_eq!(fs::read(&target).unwrap(), updated);
+        let other = make(&[255, 0, 0, 255]);
+        fs::write(&target, &other).unwrap();
+        assert!(files.save_image("main", &target, &updated).is_err());
+        files.forget_project(&path_text(&target));
+        assert!(files.claim_open_image(&target, &saved["imageVersion"]).is_err());
+        assert_eq!(fs::read(&target).unwrap(), other);
+    }
 
     #[test]
     fn watched_project_rejects_external_replacement_and_keeps_disk_bytes() {

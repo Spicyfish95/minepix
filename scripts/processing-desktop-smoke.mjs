@@ -31,9 +31,9 @@ async function readDocument(file){return session.evaluate(`(async()=>{const rece
 async function inputs(values){await session.evaluate(`(()=>{const form=document.getElementById('modal-form');for(const [name,value]of Object.entries(${JSON.stringify(values)})){const el=form.elements[name];if(el.type==='checkbox')el.checked=value;else el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}})()`);}
 async function decodePng(file){return session.evaluate(`(async()=>{const png=Uint8Array.from(atob('${(await readFile(file)).toString('base64')}'),c=>c.charCodeAt(0));const {width,height,data}=await window.desktop.decodePng(png);return{width,height,data:[...data]};})()`);}
 async function openImage(file){await command('open');await dialog(file);await wait(()=>session.evaluate("document.getElementById('modal').open&&!!document.getElementById('modal-form').elements.processing"),'图片导入预览');}
-async function confirmAndSave(name){
- await submit();await wait(async()=>{const state=await audit();return state.dirty&&!state.path&&!state.busy;},'新导入项目');await idle();
- const file=path.join(directory,name+'.pix');created.push(file);await command('save');await dialog(file);await idle();return readDocument(file);
+async function confirmAndSave(name,sourcePath=null){
+ await submit();await wait(async()=>{const state=await audit();return state.dirty===!sourcePath&&(state.path||null)===sourcePath&&!state.busy;},'新打开的图像');await idle();
+ const file=path.join(directory,name+'.pix');created.push(file);await command('save-as');await dialog(file);await idle();return readDocument(file);
 }
 async function openNormal(){await command('normal-map');await wait(()=>session.evaluate("document.getElementById('modal').open&&!!document.getElementById('normal-preview-pair')"),'法线界面');await ready();}
 try{
@@ -79,7 +79,7 @@ try{
  await writeFile(png,Buffer.from(base64,'base64'));
  await openImage(png);check('原生图片打开默认普通导入且高级参数隐藏',await session.evaluate("document.getElementById('modal-form').elements.processing.value==='normal'&&document.getElementById('repair-advanced').hidden&&!document.getElementById('modal-submit').disabled"));
  await cancel();await idle();check('取消普通图片预览保留原项目',same(await audit(),initial));
- await openImage(png);const plain=await confirmAndSave('普通导入');
+ await openImage(png);const plain=await confirmAndSave('普通导入',png);
  check('普通PNG导入另存后Rust重读像素无损',plain.width===64&&plain.height===64&&same([...composite(plain,0)],inputImage.data));
  await openImage(png);await inputs({width:96,height:72});
  check('普通 PNG 改尺寸后预览使用目标图像比例',await session.evaluate(`(()=>{

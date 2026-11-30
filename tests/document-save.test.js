@@ -15,4 +15,11 @@ for(const format of SAVE_FORMATS)test(format+' selects the correct saving route'
 });
 test('cancelled path selection does not pack encode or write anything',async()=>{const {save,calls,state}=harness();state.destination=null;assert.equal(await save({},'name'),null);assert.equal(calls.length,1);});
 test('actual chosen extension controls encoding instead of default type',async()=>{const {save,calls,state}=harness('pix');state.destination={filePath:'C:/chosen.JPEG',format:'jpeg'};await save({},'name',true);assert.equal(calls[1][3],'jpeg');});
+test('save as from an existing image prefers PIX and passes the entire document',async()=>{
+ const {save,calls,state}=harness('png');state.destination={filePath:'C:/project.pix',format:'pix'};
+ const doc={layers:[{},{}],frames:[{},{}]};
+ await save(doc,'project',true,'C:/source.png');
+ assert.equal(calls[0][1].defaultFormat,'pix');
+ assert.deepEqual(calls[1],['packed',doc,'project','C:/project.pix',undefined]);
+});
 test('encoding failure prevents write',async()=>{let written=false;const save=createDocumentSaver({getDefaultFormat:()=> 'ico',choosePath:async()=>({filePath:'bad.ico',format:'ico'}),savePacked:()=>{},encodeImage:()=>{throw Error('ICO size');},saveImage:()=>{written=true;}});await assert.rejects(save({},'name'),/ICO size/);assert.equal(written,false);});
