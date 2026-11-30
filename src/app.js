@@ -943,7 +943,12 @@ function frameCanvas(index,includeReference=false,playback=false){
 }
 function layerMini(index){const mini=imageCanvas(layerThumbnailPixels(doc,fi,index),32,32);mini.className='mini';return mini;}
 function place(){applyCanvasBackground(wrap,doc.canvasBackground||DEFAULT_CANVAS_BACKGROUND,zoom);wrap.style.left=pan.x+'px';wrap.style.top=pan.y+'px';wrap.style.width=doc.width*zoom+'px';wrap.style.height=doc.height*zoom+'px';canvas.style.width=doc.width*zoom+'px';canvas.style.height=doc.height*zoom+'px';$('zoom-label').textContent=Math.round(zoom*100)+'%';updateBrushPreview();}
-function fit(){const r=viewport.getBoundingClientRect();zoom=Math.max(.25,Math.min(24,Math.floor(Math.min((r.width-90)/doc.width,(r.height-65)/doc.height)*4)/4));pan={x:Math.round((r.width-doc.width*zoom)/2),y:Math.round((r.height-doc.height*zoom)/2)};place();draw();}
+function fit(){
+ const {width,height}=viewport.getBoundingClientRect(),availableZoom=Math.min((width-90)/doc.width,(height-65)/doc.height);
+ zoom=availableZoom>=1?Math.min(24,Math.floor(availableZoom)):Math.max(.25,Math.floor(availableZoom*4)/4);
+ pan={x:Math.round((width-doc.width*zoom)/2),y:Math.round((height-doc.height*zoom)/2)};
+ place();draw();
+}
 function scale(factor,anchor=null){const old=zoom;zoom=Math.max(.25,Math.min(48,zoom*factor));const r=viewport.getBoundingClientRect();const p=anchor||{x:r.width/2,y:r.height/2};pan={x:p.x-(p.x-pan.x)*zoom/old,y:p.y-(p.y-pan.y)*zoom/old};place();drawOverlay();}
 function draw(){
   freezeRenderPalette();
