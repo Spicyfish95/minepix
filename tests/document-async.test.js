@@ -14,7 +14,7 @@ const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
 function editor(){
  const documentTabs=new DocumentStore(),doc=createDocument(2,2,'A');
- const state={documentId:'a',doc,boardRevision:0,savedBoardRevision:0,dirty:false,filePath:'a.pix',imageVersion:null,saved:0,historyState:{revision:0}};
+ const state={documentId:'a',doc,boardRevision:0,savedBoardRevision:0,dirty:false,filePath:'a.pix',imageVersion:null,pngRequiresCopy:false,saved:0,historyState:{revision:0}};
  documentTabs.add(state);
  const context={...state,documentTabs,projectSaves:new Map(),snapshotProject,fi:0,rememberSaveFormat:()=>{},localStorage:{},busy:false,gesture:null,shapeSession:null,space:false,tool:'pencil',modifiers:{alt:false},history:{revision:0},crypto,
   imageMime,encodeReference,addReference,moveReference,resizeReference,stop:()=>{},message:()=>{},render:()=>{},renderDocumentTabs:()=>{},renderReferenceBoard:()=>{},boardMessage:()=>{},scheduleRecovery:()=>{},flushRecovery:async()=>{},showError:()=>{},boardPanel:()=>({querySelector:()=>({})}),boardView:()=>({zoom:1}),boardApplyView:()=>{}};
@@ -221,6 +221,21 @@ test('图片有多帧时可从保存提示改为另存 PIX',async()=>{
  };
  assert.equal(await context.saveProject(),true);
  assert.equal(context.filePath,'a.pix');assert.equal(context.imageVersion,null);
+});
+
+test('受保护的 PNG 取消保存时保持未保存状态，确认时执行另存',async()=>{
+ const context=editor();
+ context.filePath='a.png';context.imageVersion='original';context.pngRequiresCopy=true;context.dirty=true;
+ const calls=[];
+ context.modal=async()=>null;
+ context.window.desktop.saveProject=async(...args)=>{
+  calls.push(args);
+  return {filePath:'a.pix',name:'a'};
+ };
+ assert.equal(await context.saveProject(),false);assert.equal(calls.length,0);assert.equal(context.dirty,true);
+ context.modal=async()=>({});
+ assert.equal(await context.saveProject(),true);
+ assert.equal(calls[0][2],true);assert.equal(calls[0][3],'a.png');assert.equal(context.pngRequiresCopy,false);
 });
 
 test('恢复提示取消保留副本，明确删除才移除副本',async()=>{

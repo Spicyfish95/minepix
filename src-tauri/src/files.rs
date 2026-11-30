@@ -390,6 +390,9 @@ impl Files {
                 return Err(error("图像已被外部修改或替换，请重新打开"));
             }
             value["imageVersion"] = json!(format!("{version:?}"));
+            if extension == "png" {
+                value["pngRequiresCopy"] = json!(crate::document_save::png_requires_copy(&bytes)?);
+            }
         }
         if value["type"] == "project" || value["type"] == "aseprite" {
             self.selected.insert(text);
@@ -451,6 +454,12 @@ impl Files {
     pub fn save_image(&mut self, window: &str, target: &Path, encoded: &[u8]) -> io::Result<Value> {
         let format = crate::document_save::format(target)?;
         let bytes = crate::document_save::image_bytes(&format, encoded)?;
+        let bytes = if format == "png" && self.versions.contains_key(&key(&path_text(target))) {
+            self.check_disk_version(target)?;
+            crate::document_save::png_writeback(&read_file(target)?, &bytes)?
+        } else {
+            std::borrow::Cow::Borrowed(bytes.as_slice())
+        };
         let name = target.file_stem().unwrap_or_default().to_string_lossy();
         let previous = self.active.get(window).cloned();
         let result = self.save_encoded(window, target, &name, &bytes);
