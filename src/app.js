@@ -1778,7 +1778,7 @@ function modal(title,html,setup=null,validate=null,options={}){
   if($('modal').open)return Promise.resolve(null);$('modal-submit').disabled=false;window.focus();resetModifiers();stop();$('modal-title').textContent=title;$('modal-content').innerHTML=html+'<p class="error" id="modal-error" role="alert"></p>';const form=$('modal-form');setup?.(form);normalizeInlineControls($('modal-content'));uiAll('#modal-content input[type=checkbox]').forEach(input=>input.setAttribute('role','switch'));
   setButtonIcon($('modal-submit'),'check',options.confirm||'确定');
   let discard;
-  if(options.discard){discard=document.createElement('button');discard.type='button';discard.textContent='不保存';discard.onclick=()=>$('modal').close('discard');$('modal-submit').before(discard);}
+  if(options.discard){discard=document.createElement('button');discard.type='button';discard.textContent=typeof options.discard==='string'?options.discard:'不保存';discard.onclick=()=>$('modal').close('discard');$('modal-submit').before(discard);}
   $('modal').returnValue='';
   return new Promise(resolve=>{const submit=event=>{if(event.submitter?.value==='cancel')return;const values=Object.fromEntries(new FormData(form));try{validate?.(values);}catch(error){event.preventDefault();$('modal-error').textContent=error.message;}};form.addEventListener('submit',submit);$('modal').addEventListener('close',()=>{form.removeEventListener('submit',submit);discard?.remove();resolve($('modal').returnValue==='discard'?{discard:true}:$('modal').returnValue==='ok'?Object.fromEntries(new FormData(form)):null);},{once:true});if(options.modeless)$('modal').show();else $('modal').showModal();syncInteraction();});
 }
@@ -1975,15 +1975,17 @@ async function importFile(file,newTab=false,claimedId){
     if(path&&!documentTabs.items.some(item=>item.id===id))await window.desktop.releaseProject(id);
   }
 }
-async function offerFileRecovery(path,id){
+async function offerFileRecovery(path,id,requested=false){
   const copy=path&&await window.desktop?.recoveryForPath(path);
-  if(!copy||documentId!==id)return;
+  if(documentId!==id||filePath!==path)return;
+  if(!copy){if(requested)message('当前项目没有可恢复的未保存内容');return;}
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  if(documentId!==id)return;
-  const answer=await modal('恢复未保存内容？','<p>此文件有意外关闭时留下的未保存副本。是否恢复？</p>',null,null,{confirm:'恢复'});
-  if(!answer){await window.desktop.discardRecovery(path);return;}
+  if(documentId!==id||filePath!==path)return;
+  const answer=await modal('恢复未保存内容？','<p>此文件有意外关闭时留下的未保存副本。是否恢复？</p>',null,null,{confirm:'恢复',discard:'删除恢复副本'});
+  if(!answer)return;
+  if(answer.discard){await window.desktop.discardRecovery(path);return;}
   const restored=await window.desktop.loadRecovery(copy.id);
-  if(documentId!==id)return;
+  if(documentId!==id||filePath!==path)return;
   replaceDocument(validateDocument(restored.document??JSON.parse(restored.data)),false,path,id,false,null,imageVersion);
   message('已恢复未保存内容');
 }
@@ -3113,12 +3115,7 @@ if(window.desktop){
 }
 async function recover(){
   if(!filePath)return message('请先打开项目');
-  const copy=await window.desktop?.recoveryForPath(filePath);
-  if(!copy)return message('当前项目没有可恢复的未保存内容');
-  const answer=await modal('恢复未保存内容？','<p>是否恢复当前项目意外关闭时留下的未保存副本？</p>',null,null,{confirm:'恢复'});
-  if(!answer)return;
-  const record=await window.desktop.loadRecovery(copy.id);
-  replaceDocument(validateDocument(record.document??JSON.parse(record.data)),false,record.filePath,documentId);
+  return offerFileRecovery(filePath,documentId,true);
 }
 function finishDocumentTransfer(token){
  if(documentTransfer!==token)return;

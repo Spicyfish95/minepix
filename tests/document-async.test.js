@@ -223,6 +223,18 @@ test('图片有多帧时可从保存提示改为另存 PIX',async()=>{
  assert.equal(context.filePath,'a.pix');assert.equal(context.imageVersion,null);
 });
 
+test('恢复提示取消保留副本，明确删除才移除副本',async()=>{
+ const context=editor();let discarded=0,answer=null;
+ context.window.desktop.recoveryForPath=async()=>({id:'copy'});
+ context.window.desktop.discardRecovery=async path=>{assert.equal(path,'a.pix');discarded++;};
+ Object.assign(context,{modal:async(_title,_html,_setup,_validate,options)=>{
+  assert.equal(options.discard,'删除恢复副本');return answer;
+ },requestAnimationFrame:fn=>fn()});
+ vm.runInContext(section('async function offerFileRecovery(','async function saveData('),context);
+ await context.offerFileRecovery('a.pix','a');assert.equal(discarded,0);
+ answer={discard:true};await context.offerFileRecovery('a.pix','a');assert.equal(discarded,1);
+});
+
 for(const [name,revision,saved,boardRevision,savedBoardRevision,expected]of [
  ['pixel edits',1,0,0,0,true],['reference edits',0,0,1,0,true],['never saved document',0,-1,0,0,true],['saved document',2,2,1,1,false]
 ])test('reopen recomputes dirty state for '+name,()=>{

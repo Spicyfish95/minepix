@@ -185,6 +185,7 @@ export default {
 "保存回原图片": "Save to the original image",
 "此文件有意外关闭时留下的未保存副本。是否恢复？": "An unsaved copy of this file was left after an unexpected close. Restore it?",
 "图像已被外部修改或替换，请重新打开": "The image changed outside MinePix. Open it again.",
+"删除恢复副本": "Delete recovery copy",
 "导入 GIF": "Import GIF",
 "已导入 GIF ·": "Imported GIF · ",
 "PNG 图像无法解码": "The PNG image cannot be decoded",
