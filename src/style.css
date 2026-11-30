@@ -254,9 +254,9 @@ body label>input[type=checkbox]:disabled{opacity:.4;cursor:default}
 .color-readout #color-role{display:none}
 .visual-button{display:inline-flex;justify-content:center;align-items:center;flex:0 0 30px;width:30px;min-width:30px;height:28px;padding:5px!important;gap:0!important}
 #add-color.visual-button{width:100%;flex:0 0 26px;height:26px;border-style:dashed}
-.canvas-label{justify-content:space-between;min-height:30px;height:30px;padding:0 8px}
-.canvas-actions{gap:3px}
-.canvas-actions .visual-button{width:26px;min-width:26px;height:24px}
+.canvas-label{justify-content:space-between;min-height:30px;padding:0 8px;gap:6px}
+.canvas-actions{min-width:0;flex-wrap:wrap;justify-content:flex-end;gap:3px}
+.canvas-actions .visual-button{flex-basis:26px;width:26px;min-width:26px;height:24px}
 .preview-panel .preview-area{height:calc(100% - 30px);margin:6px 9px 0}
 .preview-caption{font-variant-numeric:tabular-nums}
 .timeline-toolbar{padding:4px 10px}
