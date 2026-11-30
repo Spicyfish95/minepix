@@ -1,4 +1,7 @@
-use crate::storage::{AtomicOutput, check_size, read_file, write_atomic};
+use crate::{
+    storage::{AtomicOutput, check_size, read_file, write_atomic},
+    windows::ProjectOwners,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -7,6 +10,7 @@ use std::{
     fs,
     io::{self, Cursor},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 fn invalid(message: &str) -> io::Error {
@@ -576,6 +580,8 @@ impl GifExport {
         Ok(())
     }
 
+    pub(crate) fn target(&self) -> &Path { &self.target }
+
     pub(crate) fn finish(self) -> io::Result<Value> {
         if self.remaining != 0 {
             return Err(invalid("GIF 导出缺少帧"));
@@ -585,9 +591,6 @@ impl GifExport {
         Ok(json!({"filePath":crate::files::path_text(&self.target),"directory":self.target.parent().map(crate::files::path_text),"count":self.count}))
     }
 }
-
-// Serialize changes to remembered export folders with the corresponding manifest read.
-static QUICK_FOLDER_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn replace_folder_files(
     folder: &Path,
@@ -693,6 +696,7 @@ fn output_folder(
     files: &[(String, Vec<u8>)],
     destination: Option<&ExportDestination>,
     cleanup_sequence: bool,
+    projects: &Mutex<ProjectOwners>,
 ) -> io::Result<PathBuf> {
     check_size(files.iter().map(|(_, bytes)| bytes.len() as u64).sum())?;
     if let Some(directory) = destination.and_then(|value| value.directory.as_deref()) {
@@ -708,8 +712,14 @@ fn output_folder(
     }
     if let Some(destination) = destination.filter(|value| value.silent) {
         let folder = destination.folder()?;
-        let _transaction = QUICK_FOLDER_WRITE.lock().unwrap();
+        let projects = projects.lock().unwrap();
         let stale_frames = if cleanup_sequence { obsolete_sequence_frames(folder, files) } else { Vec::new() };
+        for (name, _) in files {
+            projects.check_export(&folder.join(name))?;
+        }
+        for path in &stale_frames {
+            projects.check_export(path)?;
+        }
         replace_folder_files(folder, files, &stale_frames)?;
         return Ok(folder.to_path_buf());
     }
@@ -758,7 +768,11 @@ fn obsolete_sequence_frames(folder: &Path, current: &[(String, Vec<u8>)]) -> Vec
     }).collect()
 }
 
-pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<Value> {
+#[cfg(test)]
+fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<Value> {
+    export_sequence_checked(parent, options, &Mutex::default())
+}
+pub fn export_sequence_checked(parent: &Path, options: &AnimationOptions, projects: &Mutex<ProjectOwners>) -> io::Result<Value> {
     check_animation(options.width, options.height, options.frames.len())?;
     let base = safe_base(&options.name);
     let mut entries = Vec::new();
@@ -779,7 +793,7 @@ pub fn export_sequence(parent: &Path, options: &AnimationOptions) -> io::Result<
         files.push((file, bytes));
     }
     files.push(("animation.json".into(), serde_json::to_vec_pretty(&json!({"format":"pixel-studio-png-sequence","version":1,"width":options.width,"height":options.height,"tags":options.tags,"frames":entries}))?));
-    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), true)?;
+    let folder = output_folder(parent, &format!("{base}-frames"), &files, options.destination.as_ref(), true, projects)?;
     Ok(json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"count":options.frames.len()}))
 }
 
@@ -870,9 +884,9 @@ pub fn read_sheet_manifest(path: &Path) -> io::Result<Value> {
 
 #[cfg(test)]
 pub fn export_sheet(parent: &Path, options: &Value) -> io::Result<Value> {
-    export_sheet_bytes(parent,options,None)
+    export_sheet_bytes(parent,options,None, &Mutex::default())
 }
-pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>)->io::Result<Value>{
+pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>,projects:&Mutex<ProjectOwners>)->io::Result<Value>{
     let bytes = if let Some(png)=png{png.to_vec()}else{STANDARD
         .decode(options["png"].as_str().ok_or_else(|| invalid("缺少 PNG"))?)
         .map_err(|_| invalid("PNG 编码无效"))?};
@@ -928,7 +942,7 @@ pub fn export_sheet_bytes(parent:&Path,options:&Value,png:Option<&[u8]>)->io::Re
         ));
     }
     let destination = ExportDestination::parse(options.get("destination"))?;
-    let folder = output_folder(parent, &base, &files, destination.as_ref(), false)?;
+    let folder = output_folder(parent, &base, &files, destination.as_ref(), false, projects)?;
     Ok(
         json!({"directory":folder.parent().map(crate::files::path_text),"folder":crate::files::path_text(&folder),"image":image,"metadata":format!("{base}.{}",if format=="godot" {"tres"}else{"json"}),"sourceMetadata":format!("{base}.{}",if format=="native"{"json"}else{"pixpix.json"}),"engineFormat":format}),
     )
@@ -1189,6 +1203,28 @@ mod tests {
         assert_eq!(fs::read(&manifest).unwrap(), b"old manifest");
         assert!(blocked.is_dir());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn quick_sequence_does_not_replace_or_remove_open_frames() {
+        let root = tempfile::tempdir().unwrap();
+        let key = root.path().join("walk-0002.png");
+        fs::write(&key, png()).unwrap();
+        fs::write(root.path().join("walk-0001.png"), png()).unwrap();
+        let original_manifest = json!({"format":"pixel-studio-png-sequence","version":1,
+            "frames":[{"file":"walk-0001.png"},{"file":"walk-0002.png"}]});
+        fs::write(root.path().join("animation.json"), original_manifest.to_string()).unwrap();
+        let destination = ExportDestination {
+            directory: None, silent: true, file_path: None, folder: Some(root.path().into()), image_path: None,
+        };
+        let files = [("walk-0001.png".into(), vec![1, 2]), ("animation.json".into(), vec![3, 4])];
+        let mut projects = crate::windows::ProjectOwners::default();
+        projects.claim(&crate::files::path_text(&fs::canonicalize(&key).unwrap()), "main", "frame");
+        assert!(output_folder(root.path(), "walk", &files, Some(&destination), true,
+            &Mutex::new(projects)).is_err());
+        assert_eq!(fs::read(&key).unwrap(), png());
+        assert_eq!(fs::read(root.path().join("walk-0001.png")).unwrap(), png());
+        assert_eq!(fs::read_to_string(root.path().join("animation.json")).unwrap(), original_manifest.to_string());
     }
 
     #[test]

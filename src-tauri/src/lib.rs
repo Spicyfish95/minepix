@@ -702,6 +702,13 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             } else {
                 text(&args, 0).as_bytes().to_vec()
             };
+            let projects = state.windows.projects.lock().unwrap();
+            let target = if destination.as_ref().is_some_and(|value| !value.silent && value.directory.is_some()) {
+                projects.separate_export_target(target).map_err(io_error)?
+            } else {
+                target
+            };
+            projects.check_export(&target).map_err(io_error)?;
             storage::write_atomic(&target, &data).map_err(io_error)?;
             Ok(if destination.is_some() {
                 json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text)})
@@ -726,11 +733,8 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 };
                 chosen.path().to_path_buf()
             };
-            let canonical = files::canonical_target(&target).map_err(io_error)?;
             let projects = state.windows.projects.lock().unwrap();
-            if projects.owner(&files::path_text(&canonical)).is_some() {
-                return Err("导出目标已在编辑器中打开，请选择其他文件".into());
-            }
+            projects.check_export(&target).map_err(io_error)?;
             storage::write_atomic(&target, &bytes).map_err(io_error)?;
             Ok(json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text)}))
         }
@@ -745,6 +749,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             let Some(target) = gif_target(&state, destination.as_ref(), &options.name).await? else {
                 return Ok(Value::Null);
             };
+            state.windows.projects.lock().unwrap().check_export(&target).map_err(io_error)?;
             let mut exports = state.gif_exports.lock().unwrap();
             if exports.contains_key(window.label()) {
                 return Err("当前窗口已有 GIF 导出".into());
@@ -775,7 +780,11 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
             }
             let (_, export) = exports.remove(key).unwrap();
             drop(exports);
-            if method == "exportGifFinish" { export.finish().map_err(io_error) } else { Ok(Value::Null) }
+            if method == "exportGifFinish" {
+                let projects = state.windows.projects.lock().unwrap();
+                projects.check_export(export.target()).map_err(io_error)?;
+                export.finish().map_err(io_error)
+            } else { Ok(Value::Null) }
         }
         "exportAnimation" => {
             let value = args.first().ok_or("动画参数缺失")?;
@@ -791,11 +800,10 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                     let Some(target) = gif_target(&state, destination.as_ref(), &options.name).await? else {
                         return Ok(Value::Null);
                     };
-                    storage::write_atomic(
-                        &target,
-                        &formats::encode_gif(&options).map_err(io_error)?,
-                    )
-                    .map_err(io_error)?;
+                    let bytes = formats::encode_gif(&options).map_err(io_error)?;
+                    let projects = state.windows.projects.lock().unwrap();
+                    projects.check_export(&target).map_err(io_error)?;
+                    storage::write_atomic(&target, &bytes).map_err(io_error)?;
                     Ok(json!({"filePath":files::path_text(&target),"directory":target.parent().map(files::path_text),"count":options.frames.len()}))
                 }
                 Some("sequence") => {
@@ -807,7 +815,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                         };
                         chosen.path().to_path_buf()
                     };
-                    formats::export_sequence(&parent, &options).map_err(io_error)
+                    formats::export_sequence_checked(&parent, &options, &state.windows.projects).map_err(io_error)
                 }
                 _ => Err("未知动画格式".into()),
             }
@@ -823,7 +831,7 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 };
                 chosen.path().to_path_buf()
             };
-            formats::export_sheet_bytes(&parent, options,payloads.first().map(Vec::as_slice)).map_err(io_error)
+            formats::export_sheet_bytes(&parent, options,payloads.first().map(Vec::as_slice), &state.windows.projects).map_err(io_error)
         }
         "exportSheetMetadata" => {
             let options = args.first().ok_or("缺少图集参数")?;
@@ -851,6 +859,8 @@ async fn desktop_action(method:String,args:Vec<Value>,window:tauri::WebviewWindo
                 };
                 (image.path().to_path_buf(), target.path().to_path_buf())
             };
+            let projects = state.windows.projects.lock().unwrap();
+            projects.check_export(&target).map_err(io_error)?;
             formats::export_sheet_metadata_bytes(&image, &target, options,payloads.first().map(Vec::as_slice)).map_err(io_error)
         }
         "quit" => Ok(json!(state.windows.quit(window.app_handle()).await?)),

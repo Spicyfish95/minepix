@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
     sync::{
         Arc,Mutex,
         atomic::{AtomicU64, Ordering},
@@ -54,6 +56,40 @@ impl ProjectOwners {
             return Err("文件已在其他标签或窗口打开，请先切换到该项目".into());
         }
         Ok(())
+    }
+
+    fn has_export_target(&self, path: &Path) -> io::Result<bool> {
+        let canonical = crate::files::canonical_target(path)?;
+        Ok(self.owner(&crate::files::path_text(&canonical)).is_some())
+    }
+
+    pub(crate) fn check_export(&self, path: &Path) -> io::Result<()> {
+        if self.has_export_target(path)? {
+            return Err(io::Error::other("导出目标已在编辑器中打开，请选择其他文件"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn separate_export_target(&self, target: PathBuf) -> io::Result<PathBuf> {
+        if !self.has_export_target(&target)? {
+            return Ok(target);
+        }
+        let stem = crate::formats::safe_base(&target.file_stem().unwrap_or_default().to_string_lossy());
+        let extension = target.extension().unwrap_or_default().to_string_lossy();
+        for index in 1.. {
+            let suffix = if index == 1 { "export".into() } else { format!("export-{index}") };
+            let candidate = target.with_file_name(format!("{stem}-{suffix}.{extension}"));
+            match fs::symlink_metadata(&candidate) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    if !self.has_export_target(&candidate)? {
+                        return Ok(candidate);
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        unreachable!()
     }
 }
 
@@ -435,6 +471,18 @@ pub fn build_editor(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_to_an_open_file_uses_a_free_suffix_or_rejects_the_explicit_path() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("sprite.png");
+        fs::write(&source, b"original").unwrap();
+        fs::write(root.path().join("sprite-export.png"), b"existing export").unwrap();
+        let mut projects = ProjectOwners::default();
+        projects.claim(&crate::files::path_text(&fs::canonicalize(&source).unwrap()), "main", "sprite");
+        assert!(projects.check_export(&source).is_err());
+        assert_eq!(projects.separate_export_target(source).unwrap(), root.path().join("sprite-export-2.png"));
+    }
+
     #[test]
     fn projects_keep_their_owner_on_moves_and_reject_conflicting_saves() {
         let windows = Windows::default();
