@@ -72,7 +72,7 @@ import { celRectangle, containsCel, celTargets, assertEditableCels, copyCels, cl
 import { selectionContains } from './model.js';
 import { pasteTarget } from './paste-target.js';
 import { rasterCurve, rasterPolygon } from './path-tools.js';
-import { brushFootprint, stampBrush, rasterShape, appendPixelPerfect, paintFill } from './brush-engine.js';
+import { applyInk, brushFootprint, stampBrush, rasterShape, appendPixelPerfect, paintFill } from './brush-engine.js';
 import { normalizeColor, rgba, fromRgba, parsePalette, extractPalette } from './colors.js';
 import { formatPaletteClipboard, parsePaletteClipboard, insertPaletteColors } from './palette-clipboard.js';
 import { paletteOutline, outlinePathData } from './palette-outline.js';
@@ -1560,43 +1560,34 @@ function finishTextDrag() {
 }
 
 function rasterizeText(session, layout) {
-  const mask = document.createElement('canvas'), output = document.createElement('canvas');
-  mask.width = output.width = doc.width;
-  mask.height = output.height = doc.height;
-  const context = mask.getContext('2d', {willReadFrequently: true}), result = output.getContext('2d', {willReadFrequently: true});
+  const mask = document.createElement('canvas');
+  mask.width = doc.width;
+  mask.height = doc.height;
+  const context = mask.getContext('2d', {willReadFrequently: true});
   context.font = textFont(session.options);
   context.textBaseline = 'top';
   context.fontKerning = session.options.ligatures ? 'auto' : 'none';
   context.lineJoin = 'round';
   context.lineWidth = session.options.strokeWidth;
-  context.fillStyle = color;
-  context.strokeStyle = background;
-  for (const [index, line] of layout.lines.entries()) {
-    if (!line.text) continue;
-    const x = session.anchor.x + textLineOffset(line, session), y = session.anchor.y + index * layout.lineHeight;
-    if (session.options.stroke) context.strokeText(line.text, x, y);
-    if (session.options.fill) context.fillText(line.text, x, y);
-  }
-  if (!session.options.antialias) {
-    const image = context.getImageData(0, 0, doc.width, doc.height);
-    for (let i = 3; i < image.data.length; i += 4) image.data[i] = image.data[i] >= 128 ? 255 : 0;
-    context.putImageData(image, 0, 0);
-  }
-  const base = new Uint8ClampedArray(pixels().length * 4);
-  for (let i = 0, p = 0; i < pixels().length; i++, p += 4) {
-    const value = pixels()[i];
-    base[p] = value >>> 24;
-    base[p + 1] = value >>> 16 & 255;
-    base[p + 2] = value >>> 8 & 255;
-    base[p + 3] = value & 255;
-  }
-  result.drawImage(imageCanvas(base), 0, 0);
-  result.drawImage(mask, 0, 0);
-  const image = result.getImageData(0, 0, doc.width, doc.height), ink = context.getImageData(0, 0, doc.width, doc.height).data;
-  for (let i = 0, p = 0; i < pixels().length; i++, p += 4) {
-    if (ink[p + 3] && selectionContains(selection, i % doc.width, Math.floor(i / doc.width))) {
-      const value = ((image.data[p] << 24) | (image.data[p + 1] << 16) | (image.data[p + 2] << 8) | image.data[p + 3]) >>> 0;
-      pixels()[i] = modeOf(doc) === 'grayscale' ? grayPixel(value) : value;
+  const target = pixels(), grayscale = modeOf(doc) === 'grayscale';
+  for (const [enabled, method, ink] of [[session.options.stroke, 'strokeText', background], [session.options.fill, 'fillText', color]]) {
+    const source = colorValue(ink);
+    if (!enabled || !(source & 255)) continue;
+    context.clearRect(0, 0, doc.width, doc.height);
+    // The default opaque ink makes the canvas alpha a glyph coverage mask.
+    for (const [index, line] of layout.lines.entries()) {
+      if (!line.text) continue;
+      const x = session.anchor.x + textLineOffset(line, session), y = session.anchor.y + index * layout.lineHeight;
+      context[method](line.text, x, y);
+    }
+    const maskPixels = context.getImageData(0, 0, doc.width, doc.height).data;
+    for (let i = 0; i < target.length; i++) {
+      const alpha = maskPixels[i * 4 + 3];
+      const coverage = session.options.antialias ? alpha / 255 : Number(alpha >= 128);
+      if (coverage && selectionContains(selection, i % doc.width, Math.floor(i / doc.width))) {
+        const value = applyInk(target[i], source, 'over', coverage);
+        target[i] = grayscale ? grayPixel(value) : value;
+      }
     }
   }
   invalidateFrame(fi);
@@ -3822,9 +3813,11 @@ window.runBlurTextSmoke=async()=>{const results=[],check=(name,pass)=>{results.p
   send('pointerdown',2,2);send('pointerup',2,2);
   const editor=viewport.querySelector('.text-editor');
   check('点击画布就地打开文字编辑器',!!editor&&document.activeElement===editor&&!$('modal').open&&textSession?.anchor.x===2&&textSession?.anchor.y===2);
+  setColor('#f1234540');
   editor.value='MinePix';editor.dispatchEvent(new Event('input',{bubbles:true}));
   editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
   check('Ctrl+Enter 提交后栅格化且写入单步历史',!viewport.querySelector('.text-editor')&&pixels().some(value=>value)&&history.undoStack.length===1);
+  check('关闭抗锯齿仍写入半透明文字原色',pixels().some(value=>value===0xf1234540));
   actions.undo();
   check('文字栅格化可整步撤销',pixels()[8*32+8]===0xffffffff&&pixels().filter(Boolean).length===1);
   send('pointerdown',4,4);send('pointerup',4,4);
