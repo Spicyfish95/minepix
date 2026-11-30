@@ -1,8 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDocument, addLayer, addFrame, colorValue, clone, History } from '../src/model.js';
-import { reframe, resizeCanvas, contentBounds, flipSprite } from '../src/canvas-commands.js';
+import { reframe, resizeCanvas, contentBounds, flipSprite, spriteSize } from '../src/canvas-commands.js';
 const red=colorValue('#ff0000'), blue=colorValue('#0000ff');
+
+test('nearest sprite resize keeps exact source boundaries at 14 to 18 pixels', () => {
+  const doc=createDocument(14,14);
+  const pixels=Array.from({length:196},(_,i)=>(i<<8)|255);
+  doc.frames[0].cels[0]=pixels;
+  spriteSize(doc,18,18);
+  assert.equal(doc.frames[0].cels[0][9*18+9],pixels[7*14+7]);
+});
+
+test('bilinear sprite resize weighs color by alpha at transparent edges', () => {
+  const doc=createDocument(2,1);
+  doc.frames[0].cels[0]=[0xffffffff,0x01020300];
+  spriteSize(doc,3,1,'bilinear');
+  assert.deepEqual(doc.frames[0].cels[0],[0xffffffff,0xffffff80,0]);
+});
 test('canvas expansion honors anchors and updates every frame and hidden layer', () => {
   const d=createDocument(2,2);d.frames[0].cels[0][0]=red;addLayer(d,0);d.layers[1].visible=false;addFrame(d,0);d.frames[1].cels[1][3]=blue;
   resizeCanvas(d,4,4,'center');

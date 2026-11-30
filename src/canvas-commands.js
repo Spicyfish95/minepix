@@ -35,7 +35,7 @@ export function spriteSize(doc, width, height, method = 'nearest') {
   const scaleX = width / oldWidth, scaleY = height / oldHeight;
   if(doc.symmetryAxes)doc.symmetryAxes={x:doc.symmetryAxes.x*scaleX,y:doc.symmetryAxes.y*scaleY};
   // 最近邻按目标像素左上角映射回源图，缩小 4→2 时保留第 0、2 列/行（Aseprite 的整数缩放语义）。
-  const nearest = (source, x, y) => source[Math.min(oldHeight - 1, Math.floor(y / scaleY)) * oldWidth + Math.min(oldWidth - 1, Math.floor(x / scaleX))];
+  const nearest = (source, x, y) => source[Math.floor(y * oldHeight / height) * oldWidth + Math.floor(x * oldWidth / width)];
   const bilinear = (source, x, y) => {
     const fx = Math.max(0, Math.min(oldWidth - 1, (x + .5) / scaleX - .5)), fy = Math.max(0, Math.min(oldHeight - 1, (y + .5) / scaleY - .5));
     const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(oldWidth - 1, x0 + 1), y1 = Math.min(oldHeight - 1, y0 + 1);
@@ -45,9 +45,14 @@ export function spriteSize(doc, width, height, method = 'nearest') {
     let a = 0, r = 0, g = 0, b = 0;
     for (const [cx, cy, w] of corners) {
       const pixel = source[cy * oldWidth + cx];
-      a += (pixel >>> 24) * w; r += ((pixel >>> 16) & 255) * w; g += ((pixel >>> 8) & 255) * w; b += (pixel & 255) * w;
+      const alphaWeight = (pixel & 255) * w;
+      a += alphaWeight;
+      r += (pixel >>> 24) * alphaWeight;
+      g += ((pixel >>> 16) & 255) * alphaWeight;
+      b += ((pixel >>> 8) & 255) * alphaWeight;
     }
-    return ((Math.round(a) << 24) | (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)) >>> 0;
+    const alpha = Math.round(a);
+    return alpha ? ((Math.round(r/a) << 24) | (Math.round(g/a) << 16) | (Math.round(b/a) << 8) | alpha) >>> 0 : 0;
   };
   const resample = (source, pick) => { const target = new Array(width * height); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) target[y * width + x] = pick(source, x, y); return target; };
   const pick = method === 'bilinear' ? bilinear : nearest;
