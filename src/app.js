@@ -96,6 +96,8 @@ import {installReferencePaste} from './reference-paste.js';
 const editorHost=window.desktop?await window.desktop.editorInfo():{id:0,detached:false};window.editorHost=editorHost;
 const $=uiGet;
 const canvas=$('canvas'),ctx=canvas.getContext('2d'),overlay=$('overlay'),octx=overlay.getContext('2d'),viewport=$('viewport'),wrap=$('canvas-wrap');
+const canvasDisplay=$('canvas-display'),canvasDisplayContext=canvasDisplay.getContext('2d');
+let canvasDisplayKey='';
 let colorIndex=0;
 let colorAdjustments;
 let doc=createDocument(DEFAULT_APPLICATION.width,DEFAULT_APPLICATION.height),fi=0,li=0,tool='pencil',color='#edb75b',brush=1,selection=null,clipboard=null,clipboardDocument=null,zoom=12,pan={x:0,y:0},gesture=null,space=false,playing=false,playTimer=null,previewFrame=0,dirty=false,saved='',busy=false;
@@ -957,7 +959,24 @@ function draw(){
   if(onionSettings.position==='behind')drawOnionSkin();
   ctx.drawImage(frameCanvas(playing?previewFrame:fi,!playing,playing),0,0);
   if(onionSettings.position==='front')drawOnionSkin();
+  canvasDisplayKey='';
   updateOnionIndicator();drawOverlay();drawPreview();
+}
+function drawCanvasDisplay(width,height,dpr){
+  const key=[width,height,dpr,pan.x,pan.y,zoom].join(':');
+  if(key===canvasDisplayKey)return;
+  canvasDisplayKey=key;
+  const physicalWidth=Math.round(width*dpr),physicalHeight=Math.round(height*dpr);
+  if(canvasDisplay.width!==physicalWidth||canvasDisplay.height!==physicalHeight){
+    canvasDisplay.width=physicalWidth;canvasDisplay.height=physicalHeight;
+  }
+  canvasDisplayContext.clearRect(0,0,physicalWidth,physicalHeight);
+  if(!documentTabs.items.length)return;
+  // Sample at the display resolution so the browser never has to enlarge the artwork.
+  canvasDisplayContext.imageSmoothingEnabled=false;
+  const left=Math.round(pan.x*dpr),top=Math.round(pan.y*dpr);
+  const right=Math.round((pan.x+canvas.width*zoom)*dpr),bottom=Math.round((pan.y+canvas.height*zoom)*dpr);
+  canvasDisplayContext.drawImage(canvas,left,top,right-left,bottom-top);
 }
 function drawOnionSkin(){
   if(!$('onion').checked){onionCache.clear();return;}
@@ -1089,6 +1108,7 @@ function drawOverlay(){
   syncSelectionAnimation();
   syncVisualControls();
   const w=viewport.clientWidth,h=viewport.clientHeight,dpr=window.devicePixelRatio;
+  drawCanvasDisplay(w,h,dpr);
   const physicalW=Math.round(w*dpr),physicalH=Math.round(h*dpr);
   if(overlay.width!==physicalW||overlay.height!==physicalH){overlay.width=physicalW;overlay.height=physicalH;}
   overlay.style.width=w+'px';overlay.style.height=h+'px';
@@ -1832,6 +1852,8 @@ function renderEmptyDocument(){
  $('doc-name').textContent='未打开项目';$('doc-name').title='';$('dirty-mark').textContent='';$('doc-meta').textContent='';$('canvas-label').textContent='画布';
  $('preview-frame').textContent='';$('preview-time').textContent='';
  ctx.clearRect(0,0,canvas.width,canvas.height);octx.clearRect(0,0,overlay.width,overlay.height);
+ canvasDisplayContext.clearRect(0,0,canvasDisplay.width,canvasDisplay.height);
+ canvasDisplayKey='';
  $('preview').getContext('2d').clearRect(0,0,$('preview').width,$('preview').height);
  paletteDomKey=layerDomKey=timelineDomKey='';
  paletteSwatchesByColor.clear();foregroundSwatches=[];

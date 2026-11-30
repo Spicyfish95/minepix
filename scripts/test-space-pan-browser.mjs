@@ -25,6 +25,13 @@ function runChecks(){
    }
    const revision=history.revision;setColor('#ff0000');pointEvent('pointerdown',4,4);pointEvent('pointerup',4,4);
    check(preset.profile+' pencil draws after Space',history.revision!==revision&&pixels()[4*16+4]===colorValue('#ff0000'));
+   scale(3.90625/zoom);
+   const dpr=devicePixelRatio;
+   const displayPixel=(x,y)=>canvasDisplayContext.getImageData(Math.floor((pan.x+(x+.5)*zoom)*dpr),Math.floor((pan.y+(y+.5)*zoom)*dpr),1,1).data;
+   check(preset.profile+' display stays viewport-sized at fractional zoom',canvasDisplay.width===Math.round(viewport.clientWidth*dpr)&&canvasDisplay.height===Math.round(viewport.clientHeight*dpr));
+   check(preset.profile+' display follows pan and zoom',displayPixel(4,4).join(',')==='255,0,0,255'&&displayPixel(3,4)[3]===0);
+   setColor('#00ff00');pointEvent('pointerdown',4,4);pointEvent('pointerup',4,4);
+   check(preset.profile+' display refreshes after drawing at fractional zoom',displayPixel(4,4).join(',')==='0,255,0,255');
    key('keydown',' ','Space');window.dispatchEvent(new Event('blur'));key('keyup',' ','Space');
    check(preset.profile+' blur clears temporary pan',!space&&!playing&&viewport.dataset.cursor==='pencil');
    $('play').click();check(preset.profile+' button starts playback',playing);
