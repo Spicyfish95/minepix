@@ -137,6 +137,8 @@ export async function importPaletteFile(name,bytes){
  if(extension==='ase'||extension==='aseprite')return asepritePalette(bytes);
  if(extension==='pal')return palPalette(bytes);
  if(extension==='png'){
+  const decode=globalThis.window?.desktop?.decodePng;
+  if(decode)return paletteFromPixels((await decode(bytes)).data);
   const image=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
   try{
    const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;

@@ -2118,8 +2118,9 @@ function startBoardPan(event){
 }
 function pickBoardColor(event,item){
   event.preventDefault();event.stopPropagation();
-  const rect=event.currentTarget.getBoundingClientRect(),scale=item.scale*boardView().zoom;
-  const x=Math.floor((event.clientX-rect.left)/scale),y=Math.floor((event.clientY-rect.top)/scale);
+  const rect=event.currentTarget.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const x=Math.floor((event.clientX-rect.left)*item.width/rect.width),y=Math.floor((event.clientY-rect.top)*item.height/rect.height);
   if(x<0||y<0||x>=item.width||y>=item.height)return;
   const pixel=boardItemPixels(item)[y*item.width+x];
   if(!(pixel&255))return boardMessage('该位置是透明像素，未取色');
@@ -2382,17 +2383,9 @@ async function relinkBoardItem(id){
  if(state){state.boardRevision++;state.dirty=true;renderDocumentTabs();void flushRecovery(state);}else boardChanged('已重新定位参考图');
  });}catch(error){showError('重新定位失败：'+error.message);}
 }
-async function decodeBoardPng(base64,mime='image/png'){
-  const panel=boardPanel(),dom=panel.ownerDocument,win=dom.defaultView,image=new win.Image();
-  image.src='data:'+(mime||'image/png')+';base64,'+base64;
-  await image.decode();
-  const canvas=dom.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
-  const context=canvas.getContext('2d');context.drawImage(image,0,0);
-  return{width:image.width,height:image.height,data:context.getImageData(0,0,image.width,image.height).data};
-}
 async function addBoardImage(base64,name,mime,targetId=documentId,path=null){
   if(!path){if(!window.desktop)return boardMessage('参考图需要本地文件路径');const saved=await window.desktop.saveReference(base64,name,mime);if(!saved)return;path=saved.sourcePath;}
-  const image=await decodeBoardPng(base64,mime);
+  const image=await loadRaster(base64,mime||imageMime(name||'')||'image/png');
   const state=targetId===documentId&&documentTabs.items.length?null:documentTabs.get(targetId);
   if(targetId!==documentId&&!state)return;
   const target=state?state.doc:doc,items=target.references||[],reference=encodeReference(image.width,image.height,image.data);
@@ -2919,7 +2912,7 @@ const actions={
   'flip-y':()=>{if(editable())mutateCel(()=>{selection=flipRegion(doc,pixels(),selection,'y');},'已垂直翻转');},
   deselect:()=>{if(selection)previousSelection=selection;selection=null;drawOverlay();syncCommandStates();}
 };
-async function importReferenceImage(){if(!window.desktop)return message('参考图片导入请使用桌面版');try{const [file]=await window.desktop.open('reference');if(!file)return;const image=new Image();image.src='data:'+(file.mime||'image/png')+';base64,'+file.data;await image.decode();const source=document.createElement('canvas');source.width=image.width;source.height=image.height;const context=source.getContext('2d');context.drawImage(image,0,0);const reference={...encodeReference(source.width,source.height,context.getImageData(0,0,source.width,source.height).data),path:file.sourcePath};assertProjectCapacity(doc,{layers:doc.layers.length+1});mutate(()=>{li=addLayer(doc,li);doc.layers[li].name=file.name;doc.layers[li].type='reference';doc.layers[li].reference=reference;doc.requiredFeatures=[...new Set([...doc.requiredFeatures,'layer-types'])];},'已导入参考图片（仅编辑视图显示）');}catch(error){showError('参考图片导入失败：'+error.message);}}
+async function importReferenceImage(){if(!window.desktop)return message('参考图片导入请使用桌面版');try{const [file]=await window.desktop.open('reference');if(!file)return;const raster=await loadRaster(file.data,file.mime||imageMime(file.name)||'image/png');const reference={...encodeReference(raster.width,raster.height,raster.data),path:file.sourcePath};assertProjectCapacity(doc,{layers:doc.layers.length+1});mutate(()=>{li=addLayer(doc,li);doc.layers[li].name=file.name;doc.layers[li].type='reference';doc.layers[li].reference=reference;doc.requiredFeatures=[...new Set([...doc.requiredFeatures,'layer-types'])];},'已导入参考图片（仅编辑视图显示）');}catch(error){showError('参考图片导入失败：'+error.message);}}
 async function referenceSettings(){if(!isReference(doc.layers[li]))return message('请先选择参考图层');const ref=doc.layers[li].reference,values=await modal('参考图层位置','<label>X<input name="x" type="number" min="-16384" max="16384" step=".125" required></label><label>Y<input name="y" type="number" min="-16384" max="16384" step=".125" required></label><label>显示倍率<input name="scale" type="number" min=".125" max="16" step=".125" required></label><p>参考仅在暂停编辑视图显示；预览、洋葱皮、PNG / 动画 / ASE 不含参考。项目只保存源图片路径，打开时重新读取；转普通层按当前画布栅格化，超出部分会裁剪。</p>',form=>{for(const key of ['x','y','scale'])form.elements[key].value=ref[key];});if(values)mutateMetadata(()=>{doc.layers[li].reference={...ref,x:+values.x,y:+values.y,scale:+values.scale};},'已调整参考图层位置');}
 async function layerParentDialog(){const current=doc.layers[li],values=await modal('移动到图层组','<label>目标组<select name="parent"></select></label><p>将当前图层或整组移动到目标组顶端。</p>',form=>{form.elements.parent.replaceChildren(new Option('最外层',''),...doc.layers.filter(layer=>isGroup(layer)&&layer.id!==current.id).map(layer=>new Option(layer.name,String(layer.id))));form.elements.parent.value=current.parentId||'';});if(values)mutate(()=>{li=reparentLayer(doc,li,values.parent?+values.parent:undefined);},'已移动图层组归属');}
 function reorderLayer(delta){mutate(()=>{li=moveLayerSibling(doc,li,delta);});}

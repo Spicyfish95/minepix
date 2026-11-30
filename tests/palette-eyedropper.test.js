@@ -74,13 +74,26 @@ test('multiple selected swatches change only active slot, repeated picking adds 
 });
 test('reference picking uses same palette edit path and ignores transparent pixels',()=>{
  const context=editor('indexed');let pixel=0x12345680;
- Object.assign(context,{boardView:()=>({zoom:1}),boardItemPixels:()=>[pixel],boardMessage:()=>{}});
+ Object.assign(context,{boardItemPixels:()=>[pixel],boardMessage:()=>{}});
  vm.runInContext(section('function pickBoardColor(','function boardEyedropper('),context);
- const event={preventDefault:()=>{},stopPropagation:()=>{},clientX:0,clientY:0,currentTarget:{getBoundingClientRect:()=>({left:0,top:0})}};
+ const event={preventDefault:()=>{},stopPropagation:()=>{},clientX:0,clientY:0,currentTarget:{getBoundingClientRect:()=>({left:0,top:0,width:1,height:1})}};
  const item={width:1,height:1,scale:1};context.pickBoardColor(event,item);
  assert.equal(context.color,'#12345680');assert.equal(context.doc.palette[1],'#12345680');assert.equal(context.colorIndex,1);
  pixel=0;context.pickBoardColor(event,item);
  assert.equal(context.doc.palette[1],'#12345680');assert.equal(context.history.undoStack.length,1);
+});
+
+test('reference eyedropper maps fractional display size to source pixels',()=>{
+ const context=editor(),board=[0x7b2d4301,0x55667703];
+ Object.assign(context,{boardItemPixels:()=>board,boardMessage:()=>{}});
+ vm.runInContext(section('function pickBoardColor(','function boardEyedropper('),context);
+ const event={preventDefault(){},stopPropagation(){},clientX:14.25,clientY:21,
+  currentTarget:{getBoundingClientRect:()=>({left:10,top:20,width:8.75,height:4.375})}};
+ const item={width:2,height:1,scale:4};
+ context.pickBoardColor(event,item);
+ assert.equal(context.color,'#7b2d4301');
+ event.clientX=14.5;context.pickBoardColor(event,item);
+ assert.equal(context.color,'#55667703');
 });
 
 test('indexed two picks survive leaving editing with a 2048 reference',()=>{

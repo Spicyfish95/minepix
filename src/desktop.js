@@ -8,6 +8,7 @@ import {encodeSingleImage} from './single-image-save.js';
 import {readSaveFormat} from './save-format.js';
 import {encodeReference} from './layer-types.js';
 import {loadReferenceFiles} from './reference-files.js';
+import {loadRaster} from './raster-pixels.js';
 import {invoke} from '@tauri-apps/api/core';
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow';
 import {getCurrentWindow,Window} from '@tauri-apps/api/window';
@@ -41,9 +42,8 @@ async function readProjectPacket(filePath,record=true,references=true){
 }
 const readProject=async(filePath,record=true)=>(await readProjectPacket(filePath,record)).document;
 async function readReference(path){
- const file=await call('readReference',path),image=new Image();image.src='data:'+file.mime+';base64,'+file.data;await image.decode();
- const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const context=canvas.getContext('2d');context.drawImage(image,0,0);
- const {width,height,data}=encodeReference(image.width,image.height,context.getImageData(0,0,image.width,image.height).data);return{width,height,data};
+ const file=await call('readReference',path),raster=await loadRaster(file.data,file.mime);
+ const {width,height,data}=encodeReference(raster.width,raster.height,raster.data);return{width,height,data};
 }
 async function resolveOpened(value,deferProject=false){
  if(Array.isArray(value)){const files=[];for(const file of value)files.push(await resolveOpened(file,deferProject));return files;}

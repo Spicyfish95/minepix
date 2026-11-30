@@ -390,10 +390,10 @@ footer .visual-button{margin-left:6px}
 .board-canvas-tools button:hover{color:var(--text)}
 .reference-viewport{flex:1;min-height:0;overflow:auto;position:relative;background-color:var(--workspace);background-image:conic-gradient(var(--checker-a) 25%,transparent 0 50%,var(--checker-a) 0 75%,transparent 0);background-size:16px 16px}
 .reference-board{position:relative;min-width:100%;min-height:100%}
-.reference-image{position:absolute;display:block;image-rendering:pixelated;cursor:grab;outline:none;border:1px solid transparent;background:transparent;touch-action:none}
+.reference-image{position:absolute;display:block;image-rendering:pixelated;cursor:grab;outline:none;border:0;background:transparent;touch-action:none}
 .reference-image:active{cursor:grabbing}
-.reference-image:hover{border-color:var(--accent-line)}
-.reference-image:focus-visible{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}
+.reference-image:hover{outline:1px solid var(--accent-line)}
+.reference-image:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .reference-frame{position:absolute;pointer-events:none;border:1px dashed transparent}
 .reference-frame:has(.reference-delete:focus-visible),.reference-frame:hover{border-color:var(--accent-line)}
 .reference-delete{position:absolute;right:-30px;top:-9px;width:18px;height:18px;padding:3px;border-radius:50%;pointer-events:auto;border:1px solid var(--line);background:var(--surface);color:var(--text);opacity:0;transition:opacity .12s}
