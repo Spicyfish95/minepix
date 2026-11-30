@@ -82,6 +82,19 @@ try{
  await cancel();await idle();check('取消普通图片预览保留原项目',same(await audit(),initial));
  await openImage(png);const plain=await confirmAndSave('普通导入');
  check('普通PNG导入另存后Rust重读像素无损',plain.width===64&&plain.height===64&&same([...composite(plain,0)],inputImage.data));
+ await openImage(png);await inputs({width:96,height:72});
+ check('普通 PNG 改尺寸后预览使用目标图像比例',await session.evaluate(`(()=>{
+  const host=document.querySelector('#image-import-preview');
+  const scale=Math.min(host.clientWidth/96,host.clientHeight/72)*.94;
+  return document.querySelector('#import-preview-zoom').textContent===Math.round(scale*100)+'%';
+ })()`));
+ const resized=await confirmAndSave('改尺寸导入'),resizedPixels=composite(resized,0);
+ const resizedExpected=[];
+ for(let y=0;y<72;y++)for(let x=0;x<96;x++){
+  const i=4*(Math.floor((y+.5)*64/72)*64+Math.floor((x+.5)*64/96));
+  resizedExpected.push(...inputImage.data.slice(i,i+4));
+ }
+ check('普通 PNG 改尺寸后逐像素匹配最近邻结果',resized.width===96&&resized.height===72&&same([...resizedPixels],resizedExpected));
  const beforeRepair=await audit();
  await openImage(png);await inputs({processing:'repair'});await cancel();await idle();
  await new Promise(resolve=>setTimeout(resolve,350));check('计算期间取消保留作品且无过期错误',same(await audit(),beforeRepair)&&await session.evaluate("!document.getElementById('error-dialog').open"));

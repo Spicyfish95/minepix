@@ -15,7 +15,7 @@ export const previewMarkup='<section id="image-import-preview" aria-label="å›¾ç‰
 
 export function createImportPreview(host){
  const canvas=host.querySelector('canvas'),ctx=canvas.getContext('2d'),fitButton=host.querySelector('button'),placeholder=host.querySelector('[role=status]'),zoomLabel=host.querySelector('output');
- let source=null,rects=[],view=null,drag=null,needsFit=true;
+ let source=null,sourceWidth=0,sourceHeight=0,rects=[],view=null,drag=null,needsFit=true;
  const size=()=>({width:host.clientWidth,height:host.clientHeight});
  const draw=()=>{
   const {width,height}=size();if(!width||!height)return;
@@ -37,11 +37,15 @@ export function createImportPreview(host){
  canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);canvas.addEventListener('lostpointercapture',end);canvas.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
  const observer=new ResizeObserver(()=>{needsFit=true;draw();});observer.observe(host);
  return{
-  setImage(image,frames=[]){if(source!==image)needsFit=true;source=image;rects=frames;canvas.hidden=false;placeholder.hidden=true;fitButton.disabled=false;host.setAttribute('aria-busy','false');draw();},
+  setImage(image,frames=[]){
+   if(source!==image||sourceWidth!==image.width||sourceHeight!==image.height)needsFit=true;
+   source=image;sourceWidth=image.width;sourceHeight=image.height;rects=frames;
+   canvas.hidden=false;placeholder.hidden=true;fitButton.disabled=false;host.setAttribute('aria-busy','false');draw();
+  },
   setStatus,
   loading(){setStatus('queued');canvas.hidden=true;placeholder.hidden=false;fitButton.disabled=true;zoomLabel.textContent='';host.setAttribute('aria-busy','true');},
   clear(){source=null;draw();canvas.hidden=false;placeholder.hidden=true;fitButton.disabled=true;zoomLabel.textContent='';host.setAttribute('aria-busy','false');},
   state:()=>({...view}),
-  dispose(){observer.disconnect();placeholder.hidden=true;host.setAttribute('aria-busy','false');}
+  dispose(){observer.disconnect();source=null;placeholder.hidden=true;host.setAttribute('aria-busy','false');}
  };
 }
