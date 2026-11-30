@@ -2519,9 +2519,10 @@ function initReferenceBoard(){
  panel.append(viewportWrap);initTerrainPreview();renderReferenceBoard(true);
 }
 function sheetOptions(form){return{margin:+form.elements.margin.value,gapX:+form.elements.gapX.value,gapY:+form.elements.gapY.value,order:form.elements.order.value,trim:form.elements.trim.checked,pack:form.elements.pack.checked,extrude:+form.elements.extrude.value};}
+const normalMapSource=frame=>({width:doc.width,height:doc.height,data:composite(doc,frame)});
 async function normalMapDialog(){
  const targetId=documentId,targetPath=filePath,frame=fi;
- try{const exported=await exportNormalMap(frameCanvas(frame),{modal,$,showError,saveData:async(...args)=>{setBusy(true);try{return await saveData(...args);}finally{setBusy(false);}},name:doc.name,message,directory:defaultExportDirectory(localStorage,filePath,documentId),chooseDirectory:window.desktop?directory=>window.desktop.pickExportDirectory(directory):null});
+ try{const exported=await exportNormalMap(normalMapSource(frame),{modal,$,showError,saveData:async(...args)=>{setBusy(true);try{return await saveData(...args);}finally{setBusy(false);}},name:doc.name,message,directory:defaultExportDirectory(localStorage,filePath,documentId),chooseDirectory:window.desktop?directory=>window.desktop.pickExportDirectory(directory):null});
   if(exported?.result)rememberProjectExport(localStorage,targetPath,targetId,{mode:'normal-map',frame,settings:exported.settings},exported.result);
  }catch(error){showError('法线贴图导出失败：'+error.message);}finally{syncCommandStates();}
 }
@@ -2589,7 +2590,7 @@ async function performExport(values,destination){
   if(values.mode==='aseprite')return window.desktop.exportAseprite(doc,destination);
   if(values.mode==='normal-map'){
     if(!doc.frames[values.frame])throw new Error('导出帧已不存在，请重新配置导出');
-    return saveData(await normalMapPng(frameCanvas(values.frame),values.settings),'png',doc.name+'-normal',true,destination);
+    return saveData(await normalMapPng(normalMapSource(values.frame),values.settings),'png',doc.name+'-normal',true,destination);
   }
   const {mode}=values,scale=+values.scale,selected=new Set(values.selectedFrames),frame=values.frame;
   if(!doc.frames[frame])throw new Error('导出帧已不存在，请重新配置导出');

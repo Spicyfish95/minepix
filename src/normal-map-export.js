@@ -1,4 +1,5 @@
-import {canvasBytes} from './export-formats.js';
+import {encodeRasterImage} from './export-formats.js';
+import {showRaster} from './raster-pixels.js';
 import {normalAngleGuideMarkup,updateNormalAngleGuide,bindNormalAngleGuide} from './normal-map-angle-guide.js';
 import {lightingPreviewMarkup,createLightingPreview} from './normal-map-light-preview.js';
 import {createImportPreview,previewMarkup} from './import-preview.js';
@@ -12,12 +13,18 @@ export function normalMapFields(){
 }
 
 export async function normalMapPng(source,settings){
- const image=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height);
- let client;try{return await new Promise((resolve,reject)=>{client=createNormalMapClient({onStatus:()=>{},onError:reject,onResult:value=>{const canvas=document.createElement('canvas');canvas.width=value.width;canvas.height=value.height;canvas.getContext('2d').putImageData(new ImageData(value.data,value.width,value.height),0,0);canvasBytes(canvas).then(resolve,reject);}});client.request(image,settings);});}finally{client?.dispose();}
+ const image=new ImageData(source.data,source.width,source.height);
+ let client;
+ try{
+  const result=await new Promise((resolve,reject)=>{
+   client=createNormalMapClient({onError:reject,onResult:resolve});client.request(image,settings);
+  });
+  return (await encodeRasterImage(result,'png')).data;
+ }finally{client?.dispose();}
 }
 export async function exportNormalMap(source,{modal,$,showError,saveData,name,message,directory='',chooseDirectory}){
- const image=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height);
- let client,preview,lighting,disposeAngle,result=null,output,manualAngle=defaultNormalMapOptions().paintedLightAngle;
+ const image=new ImageData(source.data,source.width,source.height);
+ let client,preview,lighting,disposeAngle,result=null,manualAngle=defaultNormalMapOptions().paintedLightAngle;
  try{
   const values=await modal('导出法线贴图',(chooseDirectory?'<div class="export-directory-row"><label>导出目录<input name="directory" readonly aria-label="导出目录"></label><button type="button" id="choose-normal-directory">选择目录…</button></div>':'')+'<div id="normal-preview-pair">'+previewMarkup+lightingPreviewMarkup()+'</div><p>当前帧可见图层 · 原始尺寸 PNG · 保留透明度</p>'+normalMapFields()+'<p id="normal-map-status" role="status" aria-live="polite"></p>',form=>{
    if(chooseDirectory){form.elements.directory.value=directory;$('choose-normal-directory').onclick=async()=>{try{const next=await chooseDirectory(form.elements.directory.value);if(next)form.elements.directory.value=next;}catch(error){showError('选择导出目录失败：'+error.message);}};}
@@ -26,7 +33,7 @@ export async function exportNormalMap(source,{modal,$,showError,saveData,name,me
    lighting=createLightingPreview($('normal-light-preview'),image);
    client=createNormalMapClient({
     onStatus:stage=>preview.setStatus(stage),
-    onResult(value){result=value;if(form.elements.autoLight.checked){form.elements.paintedLightAngle.value=value.estimatedAngle??'';form.elements.paintedLightAngle.placeholder=value.estimatedAngle===null?'无法可靠估计':'';updateNormalAngleGuide($('normal-angle-guide'),value.estimatedAngle,true);}output=document.createElement('canvas');output.width=value.width;output.height=value.height;output.getContext('2d').putImageData(new ImageData(value.data,value.width,value.height),0,0);preview.setImage(output);lighting?.setNormals(value,form.elements.invertY.checked);$('modal-submit').disabled=false;$('normal-map-status').textContent=`法线贴图完成 · ${value.width} × ${value.height} px`;},
+    onResult(value){result=value;if(form.elements.autoLight.checked){form.elements.paintedLightAngle.value=value.estimatedAngle??'';form.elements.paintedLightAngle.placeholder=value.estimatedAngle===null?'无法可靠估计':'';updateNormalAngleGuide($('normal-angle-guide'),value.estimatedAngle,true);}preview.setImage(showRaster(document.createElement('canvas'),value));lighting?.setNormals(value,form.elements.invertY.checked);$('modal-submit').disabled=false;$('normal-map-status').textContent=`法线贴图完成 · ${value.width} × ${value.height} px`;},
     onError(error){preview.clear();$('modal-submit').disabled=true;$('modal-error').textContent=error.message;$('normal-map-status').textContent='法线贴图计算失败';showError('法线贴图计算失败：'+error.message);}
    });
    const request=()=>{
@@ -53,7 +60,8 @@ export async function exportNormalMap(source,{modal,$,showError,saveData,name,me
   },()=>{if(!result)throw new Error('请等待法线贴图生成完成后再确定');},{confirm:'导出 PNG'});
   if(values){
    const settings={preset:values.preset};for(const [key]of numericFields)if(values[key]!==undefined)settings[key]=+values[key];for(const key of ['mergeOutlines','invertY'])settings[key]=values[key]==='on';
-   const saved=await saveData(await canvasBytes(output),'png',name+'-normal',true,{directory:values.directory||directory});message(saved?'法线贴图已导出':'已取消导出');return{settings,result:saved};
+   const {data}=await encodeRasterImage(result,'png');
+   const saved=await saveData(data,'png',name+'-normal',true,{directory:values.directory||directory});message(saved?'法线贴图已导出':'已取消导出');return{settings,result:saved};
   }
  }finally{disposeAngle?.();client?.dispose();preview?.dispose();lighting?.dispose();$('modal-form').oninput=null;$('modal-submit').disabled=false;}
 }

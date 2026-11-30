@@ -29,7 +29,7 @@ async function idle(){await wait(async()=>!(await audit()).busy&&await session.e
 async function ready(){await wait(()=>session.evaluate("document.getElementById('modal').open&&!document.getElementById('modal-submit').disabled&&!document.getElementById('error-dialog').open"),'处理完成');}
 async function readDocument(file){return session.evaluate(`(async()=>{const recent=await window.desktop.recentFiles();return JSON.parse((await window.desktop.openRecent(recent.findIndex(entry=>entry.path===${JSON.stringify(file)}))).data);})()`);}
 async function inputs(values){await session.evaluate(`(()=>{const form=document.getElementById('modal-form');for(const [name,value]of Object.entries(${JSON.stringify(values)})){const el=form.elements[name];if(el.type==='checkbox')el.checked=value;else el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}})()`);}
-async function decodePng(file){return session.evaluate(`(async()=>{const image=new Image();image.src='data:image/png;base64,${(await readFile(file)).toString('base64')}';await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext('2d');context.drawImage(image,0,0);return{width:canvas.width,height:canvas.height,data:[...context.getImageData(0,0,canvas.width,canvas.height).data]};})()`);}
+async function decodePng(file){return session.evaluate(`(async()=>{const png=Uint8Array.from(atob('${(await readFile(file)).toString('base64')}'),c=>c.charCodeAt(0));const {width,height,data}=await window.desktop.decodePng(png);return{width,height,data:[...data]};})()`);}
 async function openImage(file){await command('open');await dialog(file);await wait(()=>session.evaluate("document.getElementById('modal').open&&!!document.getElementById('modal-form').elements.processing"),'图片导入预览');}
 async function confirmAndSave(name){
  await submit();await wait(async()=>{const state=await audit();return state.dirty&&!state.path&&!state.busy;},'新导入项目');await idle();
@@ -71,7 +71,6 @@ try{
  await session.screenshot(root+'/normal-preview.png');
  const normalFile=path.join(directory,'normal-directx.png');await submit();await dialog(normalFile);await wait(()=>session.evaluate("document.getElementById('status').textContent.includes('法线贴图已导出')"),'法线文件实际写入完成');await idle();
  const normal=await decodePng(normalFile),generated=generateNormalMap({width:source.width,height:source.height,data:sourcePixels},options),expectedNormal=[...generated.data];
- for(let i=0;i<expectedNormal.length;i+=4)if(!expectedNormal[i+3])expectedNormal.fill(0,i,i+4);
  check('实际法线PNG像素与Node同算法逐字节一致',normal.width===source.width&&normal.height===source.height&&same(normal.data,expectedNormal));
  check('法线PNG保留完整透明度',normal.data.every((value,i)=>i%4!==3||value===sourcePixels[i]));
  check('法线导出不改变原项目内容和状态',same(await audit(),initial)&&same(await readDocument(project),source));

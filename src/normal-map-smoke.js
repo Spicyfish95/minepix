@@ -1,5 +1,6 @@
 import {checkFormLayout} from './form-layout-smoke.js';
 import {generateNormalMap} from './normal-map.js';
+import {encodeRasterImage} from './export-formats.js';
 
 export async function normalMapSmoke({$,actions,createDocument,replaceDocument,documentState,exportDialog,applyLocale}){
  const results=[],check=(name,pass)=>{results.push({name,pass:!!pass});if(!pass)throw new Error(name);};
@@ -45,11 +46,10 @@ export async function normalMapSmoke({$,actions,createDocument,replaceDocument,d
   $('modal').close('cancel');await new Promise(r=>setTimeout(r,30));check('取消不改项目',JSON.stringify(documentState())===original);
   let pending=exportDialog();form=$('modal-form');form.elements.mode.value='normal-map';form.elements.mode.dispatchEvent(new Event('change'));await waitFor(()=>!!$('normal-map-advanced'));
   check('导出内容下拉打开法线弹窗',$('modal-title').textContent==='导出法线贴图');form=$('modal-form');input(form.elements.autoLight,false);input(form.elements.paintedLightInfluence,0);input(form.elements.invertY,true);await waitFor(()=>!$('modal-submit').disabled);
-  const expectedSource=document.createElement('canvas');expectedSource.width=16;expectedSource.height=16;const context=expectedSource.getContext('2d'),rgba=new Uint8ClampedArray(16*16*4);
+  const rgba=new Uint8ClampedArray(16*16*4);
   for(let y=2;y<14;y++)for(let x=2;x<14;x++)rgba.set([x<8?220:110,90,40,x===2?128:255],(y*16+x)*4);
-  context.putImageData(new ImageData(rgba,16,16),0,0);
-  // Read through Canvas too: premultiplied-alpha storage may round partial-alpha RGB.
-  const expected=generateNormalMap(context.getImageData(0,0,16,16),{invertY:true,paintedLightInfluence:0});context.putImageData(new ImageData(expected.data,16,16),0,0);const expectedPng=expectedSource.toDataURL().split(',')[1];
+  const expected=generateNormalMap(new ImageData(rgba,16,16),{invertY:true,paintedLightInfluence:0});
+  const expectedPng=btoa(String.fromCharCode(...(await encodeRasterImage(expected,'png')).data));
   form.requestSubmit($('modal-submit'));await pending;
   check('确认导出且不修改源图',$('status').textContent==='法线贴图已导出'&&JSON.stringify(documentState())===original);
   pending=actions['normal-map']();$('modal').close('cancel');await pending;check('计算中取消后清理控件',!$('modal').open&&!$('modal-submit').disabled&&$('normal-light-marker').hidden&&$('import-preview-loading').hidden&&$('image-import-preview').getAttribute('aria-busy')==='false');
