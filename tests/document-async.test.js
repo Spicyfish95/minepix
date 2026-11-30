@@ -7,6 +7,7 @@ import {DocumentStore} from '../src/document-manager.js';
 import {addReference,moveReference,resizeReference} from '../src/reference-board.js';
 import {encodeReference} from '../src/layer-types.js';
 import {snapshotProject} from '../src/project-save-client.js';
+import {imageMime} from '../src/pixel-repair.js';
 
 const source=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
 const section=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
@@ -16,7 +17,7 @@ function editor(){
  const state={documentId:'a',doc,boardRevision:0,savedBoardRevision:0,dirty:false,filePath:'a.pix',saved:0,historyState:{revision:0}};
  documentTabs.add(state);
  const context={...state,documentTabs,projectSaves:new Map(),snapshotProject,fi:0,rememberSaveFormat:()=>{},localStorage:{},busy:false,gesture:null,shapeSession:null,space:false,tool:'pencil',modifiers:{alt:false},history:{revision:0},crypto,
-  encodeReference,addReference,moveReference,resizeReference,stop:()=>{},message:()=>{},render:()=>{},renderDocumentTabs:()=>{},renderReferenceBoard:()=>{},boardMessage:()=>{},scheduleRecovery:()=>{},flushRecovery:async()=>{},showError:()=>{},boardPanel:()=>({querySelector:()=>({})}),boardView:()=>({zoom:1}),boardApplyView:()=>{}};
+  imageMime,encodeReference,addReference,moveReference,resizeReference,stop:()=>{},message:()=>{},render:()=>{},renderDocumentTabs:()=>{},renderReferenceBoard:()=>{},boardMessage:()=>{},scheduleRecovery:()=>{},flushRecovery:async()=>{},showError:()=>{},boardPanel:()=>({querySelector:()=>({})}),boardView:()=>({zoom:1}),boardApplyView:()=>{}};
  context.setBusy=value=>context.busy=value;
  context.setDirty=value=>context.dirty=value;
  context.boardDirty=()=>context.boardRevision!==context.savedBoardRevision;
@@ -76,22 +77,23 @@ function switchToB(context){
 }
 test('参考图解码期间切换标签后仍加入发起文档并标脏',async()=>{
  const context=editor(),pending=deferred();
- context.decodeBoardPng=()=>pending.promise;
+ context.loadRaster=(_data,mime)=>{assert.equal(mime,'image/png');return pending.promise;};
  const importing=context.addBoardImage('','ref','image/png','a','C:/ref.png');switchToB(context);
- pending.resolve({width:1,height:1,data:new Uint8Array([255,0,0,255])});await importing;
+ pending.resolve({width:1,height:1,data:new Uint8Array([123,45,67,1])});await importing;
  const original=context.documentTabs.get('a');
  assert.equal(original.doc.references.length,1);assert.equal(original.dirty,true);assert.equal(original.boardRevision,1);
+ assert.deepEqual([...Buffer.from(original.doc.references[0].data,'base64')],[123,45,67,1]);
  assert.equal(context.doc.references,undefined);assert.equal(context.dirty,false);assert.equal(context.boardRevision,0);
 });
 test('参考图解码期间关闭原文档时停止导入，不写入其他项目',async()=>{
- const context=editor(),pending=deferred();context.decodeBoardPng=()=>pending.promise;
+ const context=editor(),pending=deferred();context.loadRaster=()=>pending.promise;
  const importing=context.addBoardImage('','ref','image/png','a','C:/ref.png');switchToB(context);context.documentTabs.remove('a');
  pending.resolve({width:1,height:1,data:new Uint8Array([255,0,0,255])});
  await assert.rejects(importing,/关闭/);assert.equal(context.doc.references,undefined);
 });
 test('批量参考图在多次解码间切换标签仍全部加入同一原文档',async()=>{
  const context=editor(),pending=deferred();let decoded=0;
- context.decodeBoardPng=async()=>{if(++decoded===2)await pending.promise;return{width:1,height:1,data:new Uint8Array([255,0,0,255])};};
+ context.loadRaster=async()=>{if(++decoded===2)await pending.promise;return{width:1,height:1,data:new Uint8Array([255,0,0,255])};};
  const importing=context.importBoardImages([{data:'',name:'first',sourcePath:'C:/first.png'},{data:'',name:'second',sourcePath:'C:/second.png'}],'a');
  await Promise.resolve();await Promise.resolve();await Promise.resolve();
  switchToB(context);pending.resolve();await importing;
@@ -99,7 +101,7 @@ test('批量参考图在多次解码间切换标签仍全部加入同一原文�
 });
 test('文件选择期间切换标签仍向原文档导入',async()=>{
  const context=editor(),pending=deferred();context.window.desktop.open=()=>pending.promise;
- context.decodeBoardPng=async()=>({width:1,height:1,data:new Uint8Array([255,0,0,255])});
+ context.loadRaster=async()=>({width:1,height:1,data:new Uint8Array([255,0,0,255])});
  vm.runInContext(section('async function referenceBoardImport(','async function dropReferenceFiles('),context);
  const importing=context.referenceBoardImport();switchToB(context);
  pending.resolve([{data:'',name:'picked',sourcePath:'C:/picked.png'}]);await importing;
@@ -107,7 +109,7 @@ test('文件选择期间切换标签仍向原文档导入',async()=>{
 });
 test('拖入文件读取期间切换标签仍向原文档导入',async()=>{
  const context=editor(),pending=deferred();context.window.desktop.openDroppedFile=()=>pending.promise;
- context.decodeBoardPng=async()=>({width:1,height:1,data:new Uint8Array([255,0,0,255])});
+ context.loadRaster=async()=>({width:1,height:1,data:new Uint8Array([255,0,0,255])});
  vm.runInContext(section('async function dropReferenceFiles(','function fitBoardContent('),context);
  const importing=context.dropReferenceFiles([{name:'dropped',type:'image/png'}]);switchToB(context);
  pending.resolve({name:'dropped',mime:'image/png',data:'',sourcePath:'C:/dropped.png'});await importing;
