@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDocument,addFrame,colorValue} from '../src/model.js';
-import {atlasBounds,cropAtlasPixels,atlasMetadata} from '../src/formats/atlas.js';
+import {atlasBounds,cropAtlasPixels,atlasMetadata,blitAtlasFrame} from '../src/formats/atlas.js';
 import {sheetManifestPlan} from '../src/formats/sheet-manifest.js';
 test('图集与清单接受超旧像素预算的尺寸，仍校验边长及矩形',()=>{
  const doc=createDocument(1,1);doc.width=8192;doc.height=4097;
@@ -25,4 +25,15 @@ test('cached cropped pixels keep source offsets and produce identical atlas meta
  const options={trim:true,pack:true,scale:2,extrude:1};
  const actual=atlasMetadata(doc,[0],options);
  assert.deepEqual(atlasMetadata(doc,[0],options,[bounds]),actual);
+});
+
+test('scaled trimmed atlas and extrusion preserve RGBA samples',()=>{
+ const doc=createDocument(4,3),source={width:4,height:3,data:new Uint8ClampedArray(48)};
+ const first=[123,45,67,1],second=[11,217,125,17];
+ source.data.set(first,5*4);source.data.set(second,6*4);
+ const metadata=atlasMetadata(doc,[0],{trim:true,scale:2,extrude:1},[atlasBounds(source.data,4,3)]);
+ const target={width:metadata.size.w,height:metadata.size.h,data:new Uint8ClampedArray(metadata.size.w*metadata.size.h*4)};
+ blitAtlasFrame(target,source,metadata.frames[0],2,metadata.extrude);
+ const row=[...first,...first,...first,...first,...second,...second,...second,...second];
+ assert.deepEqual([...target.data],Array.from({length:6},()=>row).flat());
 });

@@ -50,12 +50,12 @@ import {DocumentStore} from './document-manager.js';
 import {INPUT_KEY,DEFAULT_INPUT,loadInput,validateInput,pointerTool,wheelIntent} from './input-preferences.js';
 import {asepriteKeymap,selectionOperationFor,holdActionFor,releasedHoldActionFor,KEYMAP_KEY,defaultKeymap,loadKeymap,resolveShortcut} from './keymap-manager.js';
 import {validateSlices,sliceAtFrame,sliceKeys,setSliceKey,deleteSliceKey} from './slices.js';
-import { atlasBounds, atlasMetadata, cropAtlasPixels, drawAtlasFrame } from './formats/atlas.js';
+import { atlasBounds, atlasMetadata, cropAtlasPixels, blitAtlasFrame } from './formats/atlas.js';
 import { exportLayerPlan } from './export-layers.js';
 import { lastProjectExport, defaultExportDirectory, rememberProjectExport } from './project-export.js';
 import { sheetManifestPlan } from './formats/sheet-manifest.js';
 import { EXPORT_SETTINGS_KEY, BUILTIN_EXPORT_PRESETS, exportFamily, pickExportOptions, readExportSettings, restoredExportOptions, rememberExportOptions, saveExportPreset, deleteExportPreset } from './export-settings.js';
-import { exportFormatsFor, formatLabel, encodeCanvasBytes, canvasBytes, encodeAnimatedWebp } from './export-formats.js';
+import { exportFormatsFor, formatLabel, encodeRasterImage, encodeAnimatedWebp } from './export-formats.js';
 import { DEFAULT_CANVAS_BACKGROUND, validateCanvasBackground, applyCanvasBackground } from './canvas-background.js';
 import { blurAt } from './blur-tool.js';
 import { sheetLayout } from './formats/sprite-sheet.js';
@@ -63,7 +63,8 @@ import { shapeSelection as baseShapeSelection, gridSelection as baseGridSelectio
 import {createSelectionOutlineCache} from './selection-outline.js';
 import { transformState, transformPoint, relocatePivot, transformHandles, hitTransform, dragTransform, transformCursor } from './transform-controls.js';
 import { sortedFrames, frameMoveOrder, moveFrames, reverseFrames, duplicateFrames, deleteFrames, selectTimelineFrames, scopeFrames } from './timeline-commands.js';
-import { decodeGif, animationIndices, animationTags } from './formats/animation.js';
+import { decodeGif, animationIndices, animationTags, rgbaPixels } from './formats/animation.js';
+import { blitRaster, loadRaster, resizeRaster, showRaster } from './raster-pixels.js';
 import { sequencePlan, decodePngSequence } from './formats/png-sequence.js';
 import { createPlayback } from './playback.js';
 import { DEFAULT_ONION_SETTINGS, onionSources, onionPixels } from './onion-skin.js';
@@ -1928,14 +1929,14 @@ async function importPngSequence(source,newTab=false){
 }
 function sequenceOptions(form){return{name:form.elements.name.value,order:form.elements.order.value,duration:+form.elements.duration.value,useTiming:form.elements.useTiming.checked,useTags:form.elements.useTags.checked};}
 async function importSheetManifest(file,newTab=false){
-  const plan=sheetManifestPlan(file.metadata),image=new Image();
-  setBusy(true);stop();try{await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('精灵表 PNG 无法解码'));image.src='data:image/png;base64,'+file.data;});if(image.naturalWidth!==plan.sheetWidth||image.naturalHeight!==plan.sheetHeight)throw new Error('解码后的 PNG 尺寸与 JSON 不一致');}finally{setBusy(false);}
+  const plan=sheetManifestPlan(file.metadata);let raster;
+  setBusy(true);stop();try{raster=await loadRaster(file.data,'image/png');if(raster.width!==plan.sheetWidth||raster.height!==plan.sheetHeight)throw new Error('解码后的 PNG 尺寸与 JSON 不一致');}finally{setBusy(false);}
   const values=await modal('导入精灵表 JSON','<label>项目名称<input name="name" type="text" maxlength="120" required></label><p id="sheet-json-info"></p><canvas id="sheet-import-preview"></canvas><div class="sheet-json-frames" id="sheet-json-frames"></div><p>按 JSON 数组顺序导入，恢复每帧时长与标签。生成新的单图层项目。</p>',form=>{
     form.elements.name.value=file.name.slice(0,120);$('sheet-json-info').textContent=`${plan.width} × ${plan.height} px · ${plan.frames.length} 帧 · ${plan.tags.length} 个标签`;
-    const preview=$('sheet-import-preview'),ratio=Math.min(360/plan.sheetWidth,160/plan.sheetHeight);preview.width=Math.ceil(plan.sheetWidth*ratio);preview.height=Math.ceil(plan.sheetHeight*ratio);const ctx=preview.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(image,0,0,preview.width,preview.height);ctx.strokeStyle=getComputedStyle(document.body).getPropertyValue('--accent');for(const {frame:r}of plan.frames)ctx.strokeRect(r.x*ratio+.5,r.y*ratio+.5,Math.max(1,r.w*ratio-1),Math.max(1,r.h*ratio-1));$('sheet-json-frames').textContent=plan.frames.map((f,i)=>`#${i+1}: ${f.duration} ms`).join(' · ');
+    const ratio=Math.min(360/plan.sheetWidth,160/plan.sheetHeight),preview=showRaster($('sheet-import-preview'),resizeRaster(raster,Math.ceil(plan.sheetWidth*ratio),Math.ceil(plan.sheetHeight*ratio)));const ctx=preview.getContext('2d');ctx.strokeStyle=getComputedStyle(document.body).getPropertyValue('--accent');for(const {frame:r}of plan.frames)ctx.strokeRect(r.x*ratio+.5,r.y*ratio+.5,Math.max(1,r.w*ratio-1),Math.max(1,r.h*ratio-1));$('sheet-json-frames').textContent=plan.frames.map((f,i)=>`#${i+1}: ${f.duration} ms`).join(' · ');
   },v=>{if(!v.name.trim())throw new Error('请输入项目名称');});
-  if(!values)return;setBusy(true);try{const next=createDocument(plan.width,plan.height,values.name.trim()),canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});next.frames=[];next.tags=plan.tags;next.slices=plan.slices;
-    for(const item of plan.frames){const {frame:r,duration}=item;ctx.clearRect(0,0,canvas.width,canvas.height);if(!item.empty)ctx.drawImage(image,r.x,r.y,r.w,r.h,item.offsetX||0,item.offsetY||0,r.w,r.h);const data=ctx.getImageData(0,0,canvas.width,canvas.height).data,pixels=[];for(let i=0;i<data.length;i+=4)pixels.push(((data[i]<<24)|(data[i+1]<<16)|(data[i+2]<<8)|data[i+3])>>>0);next.frames.push({duration,cels:[pixels]});}
+  if(!values)return;setBusy(true);try{const next=createDocument(plan.width,plan.height,values.name.trim()),target={width:plan.width,height:plan.height,data:new Uint8ClampedArray(plan.width*plan.height*4)};next.frames=[];next.tags=plan.tags;next.slices=plan.slices;
+    for(const item of plan.frames){const {frame:r,duration}=item;target.data.fill(0);if(!item.empty)blitRaster(target,raster,r,{x:item.offsetX||0,y:item.offsetY||0,w:r.w,h:r.h});next.frames.push({duration,cels:[rgbaPixels(target.data)]});}
     replaceDocument(next,false,null,crypto.randomUUID(),newTab);message(`已导入精灵表 JSON · ${next.frames.length} 帧`);
   }finally{setBusy(false);}
 }
@@ -2641,45 +2642,48 @@ async function performExport(values,destination){
   if(values.format==='gif'&&(width>4096||height>4096))throw new Error('GIF 图像单边不能超过 4096 像素');
   if(width>16384||height>16384)throw new Error('导出图像过大，请减少放大倍数或调整范围');
   const animationOptions={destination,colors:+values.colors||256,threshold:values.threshold===undefined?127:+values.threshold,alphaMode:values.alphaMode||'threshold',matte:values.matte||'#ffffff',loop:values.repeat==='loop'};
+  const rasterFrame=index=>resizeRaster({width:sourceDocument.width,height:sourceDocument.height,data:composite(sourceDocument,index)},width,height);
   if(animated){
     if(!window.desktop)throw new Error('动画导出请使用 桌面版');
-    const format=mode==='gif'?values.format:mode,output=document.createElement('canvas');output.width=width;output.height=height;
-    const context=output.getContext('2d',{willReadFrequently:format==='gif'});context.imageSmoothingEnabled=false;
-    const drawFrame=index=>{
+    const format=mode==='gif'?values.format:mode;
+    const readFrame=index=>{
       if(doc!==sourceDocument)throw new Error('导出期间项目已切换');
-      context.clearRect(0,0,width,height);
-      context.drawImage(frameCanvas(index),0,0,width,height);
+      return rasterFrame(index);
     };
     if(format==='gif'){
       const frames=(function*(){
         for(const index of indices){
-          drawFrame(index);
-          yield {duration:sourceDocument.frames[index].duration,rgba:context.getImageData(0,0,width,height).data};
+          yield {duration:sourceDocument.frames[index].duration,rgba:readFrame(index).data};
         }
       })();
       return window.desktop.exportGif({...animationOptions,width,height,name:sourceDocument.name,count:indices.length},frames);
     }
     const frames=[];
-    for(const sourceIndex of indices){drawFrame(sourceIndex);frames.push({duration:sourceDocument.frames[sourceIndex].duration,sourceIndex,...(format==='webp'?{webp:await canvasBytes(output,'image/webp',1)}:{png:await canvasBytes(output)})});await new Promise(resolve=>setTimeout(resolve,0));}
+    const imageFormat=format==='webp'?'webp':'png';
+    for(const sourceIndex of indices){
+      const {data}=await encodeRasterImage(readFrame(sourceIndex),imageFormat);
+      frames.push({duration:sourceDocument.frames[sourceIndex].duration,sourceIndex,[imageFormat]:data});
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
     if(format==='webp')return saveData(encodeAnimatedWebp(frames,width,height,values.repeat==='loop',true),'webp',doc.name,true,destination);
     return window.desktop.exportAnimation({...animationOptions,format,name:doc.name,width,height,frames,tags:animationTags(doc,indices)});
   }
-  const c=document.createElement('canvas');c.width=width;c.height=height;const cx=c.getContext('2d',{willReadFrequently:true});cx.imageSmoothingEnabled=false;
+  const raster=isSheet?{width,height,data:new Uint8ClampedArray(width*height*4)}:rasterFrame(frame);
   if(isSheet){
     for(const [index,item] of metadata.frames.entries()){
       if(item.empty)continue;
       await yieldAtlasFrame();
       const area=bounds[index];
       const rgba=area?(croppedFrames[index]??cropAtlasPixels(composite(layers.document,item.sourceIndex),doc.width,area)):composite(layers.document,item.sourceIndex);
-      drawAtlasFrame(cx,imageCanvas(rgba,area?.w??doc.width,area?.h??doc.height),item,scale,metadata.extrude,!!area);
+      blitAtlasFrame(raster,{data:rgba,width:area?.w??doc.width,height:area?.h??doc.height},item,scale,metadata.extrude,!!area);
       croppedFrames[index]=null;
     }
-  }else cx.drawImage(frameCanvas(frame),0,0,width,height);
-  const png=['metadata','sheet-pair'].includes(mode)?await canvasBytes(c):null,format=values.format||'png';
+  }
+  const png=['metadata','sheet-pair'].includes(mode)?(await encodeRasterImage(raster,'png')).data:null,format=values.format||'png';
   if(mode==='metadata'){if(!window.desktop)throw new Error('关联 PNG 元数据导出请使用桌面应用');return window.desktop.exportSheetMetadata({name:doc.name,png,metadata,destination});}
   if(mode==='sheet-pair'){if(!window.desktop)throw new Error('配对导出请使用桌面应用');return window.desktop.exportSheet({name:doc.name,png,metadata,engineFormat:values.engineFormat,destination});}
-  if(format==='gif')return window.desktop.exportAnimation({...animationOptions,format:'gif',name:doc.name+(isSheet?'-sheet':''),width,height,frames:[{duration:doc.frames[frame].duration,sourceIndex:frame,rgba:cx.getImageData(0,0,width,height).data}],tags:[],loop:false});
-  const encoded=await encodeCanvasBytes(c,format);return saveData(encoded.data,format,doc.name+(isSheet?'-sheet':''),encoded.binary,destination);
+  if(format==='gif')return window.desktop.exportAnimation({...animationOptions,format:'gif',name:doc.name+(isSheet?'-sheet':''),width,height,frames:[{duration:doc.frames[frame].duration,sourceIndex:frame,rgba:raster.data}],tags:[],loop:false});
+  const encoded=await encodeRasterImage(raster,format);return saveData(encoded.data,format,doc.name+(isSheet?'-sheet':''),encoded.binary,destination);
 }
 
 function canvasEdit(fn,text){mutate(()=>{fn();selection=null;},text);fit();}

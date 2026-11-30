@@ -131,6 +131,27 @@ async fn decode_gif_packed(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
 }
 
 #[tauri::command]
+async fn raster_codec(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("图像编解码需要原始字节".into());
+    };
+    let packet = binary_packet::Packet::parse(bytes).map_err(|e| e.to_string())?;
+    let [data] = packet.payloads.as_slice() else {
+        return Err("缺少图像数据".into());
+    };
+    let format = packet.metadata["format"].as_str().ok_or("缺少图像格式")?;
+    let result = if packet.metadata["decode"] == true && format == "png" {
+        let (width, height, rgba) = formats::png_rgba(data).map_err(|e| e.to_string())?;
+        binary_packet::encode(json!({"width": width, "height": height}), &[&rgba])
+    } else {
+        let dimension = |name| packet.metadata[name].as_u64().and_then(|n| u32::try_from(n).ok())
+            .ok_or("图像尺寸无效");
+        formats::encode_raster(format, dimension("width")?, dimension("height")?, data)
+    };
+    result.map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn read_project_packed(
     file_path: String,
     record: bool,
@@ -1021,6 +1042,7 @@ pub fn run() {
             capture_pixels,
             read_project_packed,
             decode_gif_packed,
+            raster_codec,
             save_project_packed,
             recovery_write,
             recovery_write_packed,

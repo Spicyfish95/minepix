@@ -1,6 +1,7 @@
 import {scaleSlices,remapSliceFrames} from '../slices.js';
 import {composite} from '../model.js';
 import {remapTags} from '../timeline-commands.js';
+import {blitRaster} from '../raster-pixels.js';
 export function atlasBounds(rgba,width,height){
   let left=width,top=height,right=-1,bottom=-1;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]){
@@ -33,9 +34,14 @@ export function atlasMetadata(doc,indices,{columns=8,scale=1,margin=0,gapX=0,gap
   width*=scale;height*=scale;if(width>16384||height>16384)throw new Error('导出图像过大，请调整图集参数');
   return{app:'pixel-studio',slices:scaleSlices(remapSliceFrames(doc.slices,indices),scale),image:doc.name+'-sheet.png',size:{w:width,h:height},tags:remapTags(doc.tags,indices),frames:items.map(item=>({index:item.index,sourceIndex:item.sourceIndex,duration:item.duration,frame:{x:item.x*scale,y:item.y*scale,w:item.source.w*scale,h:item.source.h*scale},trimmed:trim,empty:item.empty,sourceSize:{w:doc.width*scale,h:doc.height*scale},spriteSourceSize:{x:item.source.x*scale,y:item.source.y*scale,w:item.source.w*scale,h:item.source.h*scale}})),extrude:extrude*scale,packed:pack};
 }
-export function drawAtlasFrame(ctx,image,item,scale,extrude,cropped=false){
+export function blitAtlasFrame(target,source,item,scale,extrude,cropped=false){
   const r=item.frame,s=item.spriteSourceSize;if(item.empty)return;const sx=cropped?0:s.x/scale,sy=cropped?0:s.y/scale,sw=s.w/scale,sh=s.h/scale;
-  ctx.drawImage(image,sx,sy,sw,sh,r.x,r.y,r.w,r.h);
+  blitRaster(target,source,{x:sx,y:sy,w:sw,h:sh},r);
   if(!extrude)return;
-  for(const dx of [-1,0,1])for(const dy of [-1,0,1]){if(!dx&&!dy)continue;ctx.drawImage(image,dx<0?sx:dx>0?sx+sw-1:sx,dy<0?sy:dy>0?sy+sh-1:sy,dx?1:sw,dy?1:sh,dx<0?r.x-extrude:dx>0?r.x+r.w:r.x,dy<0?r.y-extrude:dy>0?r.y+r.h:r.y,dx?extrude:r.w,dy?extrude:r.h);}
+  for(const dx of [-1,0,1])for(const dy of [-1,0,1]){
+   if(!dx&&!dy)continue;
+   blitRaster(target,source,
+    {x:dx>0?sx+sw-1:sx,y:dy>0?sy+sh-1:sy,w:dx?1:sw,h:dy?1:sh},
+    {x:dx<0?r.x-extrude:dx>0?r.x+r.w:r.x,y:dy<0?r.y-extrude:dy>0?r.y+r.h:r.y,w:dx?extrude:r.w,h:dy?extrude:r.h});
+  }
 }

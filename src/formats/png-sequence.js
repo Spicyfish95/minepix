@@ -1,5 +1,6 @@
 import { assertCapacity, createDocument, validateTags } from '../model.js';
 import { rgbaPixels } from './animation.js';
+import { loadRaster } from '../raster-pixels.js';
 
 const natural=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 export function sequencePlan(source,{order='natural',duration=100,useTiming=true,useTags=true,name=source.name}={}){
@@ -15,12 +16,12 @@ export function sequencePlan(source,{order='natural',duration=100,useTiming=true
 }
 export async function decodePngSequence(plan,onProgress=()=>{}){
   const doc={...createDocument(1,1,plan.name),width:plan.width,height:plan.height,frames:[],tags:plan.tags};
-  const canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;
-  const ctx=canvas.getContext('2d',{willReadFrequently:true});
   for(const [index,frame]of plan.frames.entries()){
-    const image=new Image();await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('PNG 无法解码：'+frame.name));image.src='data:image/png;base64,'+frame.data;});
-    if(image.naturalWidth!==plan.width||image.naturalHeight!==plan.height)throw new Error('PNG 解码尺寸不一致：'+frame.name);
-    ctx.clearRect(0,0,plan.width,plan.height);ctx.drawImage(image,0,0);doc.frames.push({duration:frame.duration,cels:[rgbaPixels(ctx.getImageData(0,0,plan.width,plan.height).data)]});onProgress(index+1,plan.frames.length);
+    let raster;
+    try{raster=await loadRaster(frame.data,'image/png');}
+    catch(error){throw new Error('PNG 无法解码：'+frame.name+' · '+error.message);}
+    if(raster.width!==plan.width||raster.height!==plan.height)throw new Error('PNG 解码尺寸不一致：'+frame.name);
+    doc.frames.push({duration:frame.duration,cels:[rgbaPixels(raster.data)]});onProgress(index+1,plan.frames.length);
   }
   return doc;
 }

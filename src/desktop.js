@@ -1,6 +1,6 @@
 import {createThumbnailCache} from './thumbnails.js';
 import {createExportClient} from './export-client.js';
-import {packBinaryPacket} from './binary-packet.js';
+import {packBinaryPacket,unpackBinaryPacket} from './binary-packet.js';
 import {packDocumentWire,unpackDocumentWire} from './document-wire.js';
 import {createRecoveryClient} from './recovery-client.js';
 import {createDocumentSaver} from './document-save.js';
@@ -167,6 +167,11 @@ export async function initializeDesktop(){
  bridge.onProjectFocus=callback=>subscribe('project:focus',callback);
  bridge.onProjectTransferEnd=callback=>subscribe('project:transfer-end',callback);
  bridge.decodeGif=async bytes=>unpackProjectReadPacket(await invokeBackend('decode_gif_packed',bytes),{typed:true});
+ bridge.decodePng=async bytes=>{
+  const {metadata,payloads}=unpackBinaryPacket(await invokeBackend('raster_codec',packBinaryPacket({format:'png',decode:true},[bytes])));
+  return {...metadata,data:new Uint8ClampedArray(payloads[0].buffer,payloads[0].byteOffset,payloads[0].byteLength)};
+ };
+ bridge.encodeRaster=async ({width,height,data},format)=>new Uint8Array(await invokeBackend('raster_codec',packBinaryPacket({format,width,height},[data])));
  bridge.onOpenFile=callback=>subscribe('open-file-data',callback);
  bridge.onDocumentRequest=callback=>subscribe('editor:request',async({requestId,operation,data})=>{
   async function resolve(value){

@@ -3,6 +3,8 @@ import {createDocument,assertCapacity} from './model.js';
 import {sheetImportPlan} from './formats/sprite-sheet.js';
 import {canRepairImage,imageMime,REPAIR_DEFAULTS} from './pixel-repair.js';
 import {createRepairClient} from './pixel-repair-client.js';
+import {blitRaster,loadRaster,resizeRaster,showRaster} from './raster-pixels.js';
+import {rgbaPixels} from './formats/animation.js';
 
 export const PROCESSING_OPTION_LABELS={"auto": "自动", "edge-grid": "边缘网格", "uniform-grid": "均匀网格", "frame-lattice": "边框格点", "pitch-lattice": "间距格点", "color-period": "颜色周期", "border-runs": "边界连续段", "edge-spacing": "边缘间距", "custom-size": "自定义尺寸", "resize": "缩放", "most-common": "最常见颜色", "average": "平均颜色", "median": "中位颜色", "k-means": "K 均值聚类", "contrast": "对比度", "nearest": "最近邻", "structure": "保留结构", "two-stage": "双阶段", "dual-rt-two-stage": "双向双阶段", "box": "区域平均", "most-frequent": "最高频颜色", "dominant": "主色", "none": "无", "pixeloe": "PixelOE 轮廓", "pixeloe-lines": "PixelOE 线条轮廓", "union": "联合引导", "replace": "替换引导", "straight": "直通 Alpha", "premultiplied": "预乘 Alpha", "ordered": "有序抖动", "floyd-steinberg": "Floyd–Steinberg 抖动"};
 
@@ -56,10 +58,9 @@ export function repairSettings(form){
 }
 
 export async function rasterImportDocument(file,{modal,$,showError}){
- const original=new Image();
- await new Promise((resolve,reject)=>{original.onload=resolve;original.onerror=()=>reject(new Error('图片无法解码'));original.src='data:'+(file.mime||imageMime(file.name)||'image/png')+';base64,'+file.data;});
+ const original=await loadRaster(file.data,file.mime||imageMime(file.name)||'image/png');
  const supported=canRepairImage(file);
- let source=original,ready=true,loading=false,client,processed=false,previewView,sourcePixels,resultPalette=null;
+ let source=original,ready=true,loading=false,client,processed=false,previewView,resultPalette=null;
  const fields='<div class="sheet-fields"><label><span id="png-width-title">导入宽度</span><input name="width" type="number" min="1" required></label><label><span id="png-height-title">导入高度</span><input name="height" type="number" min="1" required></label>'+[['offsetX','起始偏移 X'],['offsetY','起始偏移 Y'],['margin','四边边距'],['gapX','水平间距'],['gapY','垂直间距'],['count','帧数（0 为全部）']].map(([key,label])=>`<label class="sheet-only">${label}<input name="${key}" type="number" min="0" value="0" required></label>`).join('')+'<label class="sheet-only">帧时长 (ms)<input name="duration" type="number" min="20" max="10000" value="100" required></label><label class="sheet-only">排列方向<select name="order"><option value="rows">逐行</option><option value="columns">逐列</option></select></label></div>';
  const options=form=>Object.fromEntries(['width','height','offsetX','offsetY','margin','gapX','gapY','count','duration','order'].map(key=>[key,key==='order'?form.elements[key].value:+form.elements[key].value]));
  const planFor=form=>{
@@ -68,17 +69,13 @@ export async function rasterImportDocument(file,{modal,$,showError}){
   return{width,height,columns:1,rows:1,duration:100,rects:[{x:0,y:0,w:source.width,h:source.height}]};
  };
  const resetSize=form=>{form.elements.width.value=source.width;form.elements.height.value=source.height;};
- let singleCanvas,singleSource,selectedCanvas,selectedPlan;
+ let resized,singleSource,selectedRaster,selectedPlan,previewCanvas,shownRaster;
  const rasterSingle=({width,height})=>{
-  singleCanvas??=document.createElement('canvas');
-  if(singleSource!==source||singleCanvas.width!==width||singleCanvas.height!==height){
-   singleCanvas.width=width;singleCanvas.height=height;
-   const ctx=singleCanvas.getContext('2d',{willReadFrequently:true});
-   ctx.imageSmoothingEnabled=false;
-   ctx.drawImage(source,0,0,width,height);
+  if(singleSource!==source||resized.width!==width||resized.height!==height){
+   resized=resizeRaster(source,width,height);
    singleSource=source;
   }
-  return singleCanvas;
+  return resized;
  };
  const values=await modal(file.name.toLowerCase().endsWith('.png')?'导入 PNG':'导入图片',
   previewMarkup+'<section id="repair-palette" hidden><p>限色结果 · <span id="repair-palette-count"></span> 色 · 导入后设为当前色板</p><ul id="repair-palette-colors" aria-label="处理结果颜色列表"></ul></section><p id="sheet-import-info"></p>'+(supported?'<label>图片处理<select name="processing"><option value="normal">普通导入（默认）</option><option value="repair">像素处理</option></select></label>'+repairFields():'')+
@@ -101,8 +98,12 @@ export async function rasterImportDocument(file,{modal,$,showError}){
     if(!ready)return;
     try{
      const plan=planFor(form);
-     const resized=single&&(plan.width!==source.width||plan.height!==source.height);
-     previewView.setImage(resized?rasterSingle(plan):source,single?[]:plan.rects);
+     const raster=single?rasterSingle(plan):source;
+     if(shownRaster!==raster){
+      previewCanvas??=document.createElement('canvas');
+      showRaster(previewCanvas,raster);shownRaster=raster;
+     }
+     previewView.setImage(previewCanvas,single?[]:plan.rects);
      $('sheet-import-info').textContent=single?`${processed?'处理结果':'原图'} ${source.width} × ${source.height} px → 导入 ${plan.width} × ${plan.height} px`:`${plan.columns} 列 × ${plan.rows} 行 · 导入 ${plan.rects.length} 帧；不足一帧的尾边忽略。`;
      $('modal-error').textContent='';
     }catch(error){$('modal-submit').disabled=true;$('sheet-import-info').textContent='';$('modal-error').textContent=error.message;}
@@ -110,18 +111,13 @@ export async function rasterImportDocument(file,{modal,$,showError}){
    client=createRepairClient({
     onStatus:stage=>previewView.setStatus(stage),
     onState(value){loading=value;$('sheet-import-preview').setAttribute('aria-busy',String(value));$('repair-status').classList.toggle('loading',value);if(value){clearPalette();ready=false;previewView.loading();$('sheet-import-info').textContent='';$('modal-error').textContent='';$('repair-status').textContent='';}$('modal-submit').disabled=value||!ready;},
-    onResult(result){showPalette(result.palette);const canvas=document.createElement('canvas');canvas.width=result.width;canvas.height=result.height;canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(result.data),result.width,result.height),0,0);source=canvas;ready=true;processed=true;if(form.elements.mode.value==='single')resetSize(form);$('repair-status').textContent=`像素处理完成 · ${result.width} × ${result.height} px`;preview();},
+    onResult(result){showPalette(result.palette);source={width:result.width,height:result.height,data:new Uint8ClampedArray(result.data)};ready=true;processed=true;if(form.elements.mode.value==='single')resetSize(form);$('repair-status').textContent=`像素处理完成 · ${result.width} × ${result.height} px`;preview();},
     onError(error){clearPalette();ready=false;previewView.clear();$('modal-submit').disabled=true;$('repair-status').textContent='像素处理失败，请调整高级设置或切换普通导入';$('modal-error').textContent=error.message;showError('像素处理失败：'+error.message);}
    });
    const request=()=>{
     clearPalette();syncRepairControls(form);const settings=repairSettings(form);
     if([...$('repair-advanced').querySelectorAll('input,select')].some(el=>!el.checkValidity())){client.cancel();ready=false;$('modal-submit').disabled=true;$('modal-error').textContent='请填写有效的高级设置参数';return;}
-    if(!sourcePixels){
-     const canvas=document.createElement('canvas');canvas.width=original.width;canvas.height=original.height;
-     const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(original,0,0);
-     sourcePixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-    }
-    client.request(sourcePixels,settings);
+    client.request(new ImageData(original.data,original.width,original.height),settings);
    };
    form.oninput=event=>{
     if(event.target.name==='processing'){
@@ -134,7 +130,7 @@ export async function rasterImportDocument(file,{modal,$,showError}){
   },()=>{
    if(loading||!ready)throw new Error('请等待像素处理完成后再确定');
    const form=$('modal-form');selectedPlan=planFor(form);
-   if(form.elements.mode.value==='single')selectedCanvas=rasterSingle(selectedPlan);
+   if(form.elements.mode.value==='single')selectedRaster=rasterSingle(selectedPlan);
   });
  client?.dispose();
  if(previewView){
@@ -144,12 +140,12 @@ export async function rasterImportDocument(file,{modal,$,showError}){
  }
  if(!values)return null;
  const plan=selectedPlan,next=createDocument(plan.width,plan.height,file.name.replace(/\.[^.]+$/,''));
- const canvas=selectedCanvas??document.createElement('canvas');
- if(!selectedCanvas){canvas.width=plan.width;canvas.height=plan.height;}
  if(resultPalette)next.palette=[...resultPalette];
- const ctx=canvas.getContext('2d',{willReadFrequently:true});next.frames=[];
- for(const r of plan.rects){if(!selectedCanvas){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(source,r.x,r.y,r.w,r.h,0,0,r.w,r.h);}
-  const rgba=ctx.getImageData(0,0,plan.width,plan.height).data,pixels=[];for(let i=0;i<rgba.length;i+=4)pixels.push(((rgba[i]<<24)|(rgba[i+1]<<16)|(rgba[i+2]<<8)|rgba[i+3])>>>0);next.frames.push({duration:plan.duration,cels:[pixels]});
+ const target={width:plan.width,height:plan.height,data:selectedRaster?.data??new Uint8ClampedArray(plan.width*plan.height*4)};
+ next.frames=[];
+ for(const r of plan.rects){
+  if(!selectedRaster)blitRaster(target,source,r,{x:0,y:0,w:r.w,h:r.h});
+  next.frames.push({duration:plan.duration,cels:[rgbaPixels(target.data)]});
  }
  return next;
 }

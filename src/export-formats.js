@@ -1,3 +1,5 @@
+import {showRaster} from './raster-pixels.js';
+
 export const EXPORT_FORMATS={
   image:['bmp','css','gif','ico','jpeg','jpg','png','svg','webp'],
   animation:['gif','webp'],
@@ -84,6 +86,17 @@ export function encodeCanvas(canvas,format,scale=1){
 export async function canvasBytes(canvas,type='image/png',quality){
  const blob=await new Promise(resolve=>canvas.toBlob(resolve,type,quality));
  if(!blob)throw new Error('图像编码失败');return new Uint8Array(await blob.arrayBuffer());
+}
+export async function encodeRasterImage(image,format){
+ const encode=globalThis.window?.desktop?.encodeRaster;
+ if(encode&&['png','webp','ico'].includes(format)){
+  const bytes=await encode(image,format==='ico'?'png':format);
+  return {data:format==='ico'?encodeIco(bytes,image.width,image.height,true):bytes,binary:true};
+ }
+ if(format==='bmp')return {data:encodeBmp(image,true),binary:true};
+ if(format==='svg')return {data:encodeSvg(image),binary:false};
+ if(format==='css')return {data:encodeCss(image),binary:false};
+ return encodeCanvasBytes(showRaster(document.createElement('canvas'),image),format);
 }
 export async function encodeCanvasBytes(canvas,format,scale=1){
  if(format==='jpg'||format==='jpeg'){

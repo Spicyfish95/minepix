@@ -62,6 +62,7 @@ pub fn png_size(bytes: &[u8]) -> io::Result<(u32, u32)> {
 
 pub fn png_rgba(bytes: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
     let (width, height) = png_size(bytes)?;
+    let rgba_len = rgba_size(width, height)?;
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| invalid(&e.to_string()))?;
@@ -69,10 +70,16 @@ pub fn png_rgba(bytes: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
     let info = reader
         .next_frame(&mut buffer)
         .map_err(|e| invalid(&e.to_string()))?;
-    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    if (info.width, info.height) != (width, height) {
+        return Err(invalid("PNG 首帧尺寸与画布不一致"));
+    }
+    if info.color_type == png::ColorType::Rgba {
+        buffer.truncate(info.buffer_size());
+        return Ok((width, height, buffer));
+    }
+    let mut rgba = Vec::with_capacity(rgba_len);
     let bytes = &buffer[..info.buffer_size()];
     match info.color_type {
-        png::ColorType::Rgba => rgba.extend_from_slice(bytes),
         png::ColorType::Rgb => {
             for pixel in bytes.chunks_exact(3) {
                 rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
@@ -91,6 +98,41 @@ pub fn png_rgba(bytes: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
         _ => return Err(invalid("PNG 解码后仍为索引像素")),
     }
     Ok((width, height, rgba))
+}
+
+fn rgba_size(width: u32, height: u32) -> io::Result<usize> {
+    let size = u64::from(width).checked_mul(u64::from(height)).and_then(|n| n.checked_mul(4))
+        .filter(|&n| n != 0).ok_or_else(|| invalid("图像尺寸无效"))?;
+    check_size(size)?;
+    Ok(size as usize)
+}
+
+pub fn encode_raster(format: &str, width: u32, height: u32, rgba: &[u8]) -> io::Result<Vec<u8>> {
+    if rgba.len() != rgba_size(width, height)? {
+        return Err(invalid("RGBA 像素长度与图像尺寸不一致"));
+    }
+    let mut bytes = Vec::new();
+    match format {
+        "png" => {
+            let mut encoder = png::Encoder::new(&mut bytes, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().map_err(|e| invalid(&e.to_string()))?;
+            writer.write_image_data(rgba).map_err(|e| invalid(&e.to_string()))?;
+            writer.finish().map_err(|e| invalid(&e.to_string()))?;
+        }
+        "webp" => {
+            if width > 16384 || height > 16384 {
+                return Err(invalid("WebP 图像单边不能超过 16384 像素"));
+            }
+            image_webp::WebPEncoder::new(&mut bytes)
+                .encode(rgba, width, height, image_webp::ColorType::Rgba8)
+                .map_err(|e| invalid(&e.to_string()))?;
+        }
+        _ => return Err(invalid("不支持的图像编码格式")),
+    }
+    check_size(bytes.len() as u64)?;
+    Ok(bytes)
 }
 
 pub(crate) fn check_animation(width: u32, height: u32, count: usize) -> io::Result<()> {
@@ -964,6 +1006,32 @@ mod tests {
         }
         bytes
     }
+    #[test]
+    fn raster_codecs_preserve_straight_rgba() {
+        let rgba = [123, 45, 67, 1, 150, 97, 201, 3, 11, 217, 125, 17, 0, 0, 0, 0];
+        let png = encode_raster("png", 2, 2, &rgba).unwrap();
+        assert_eq!(png_rgba(&png).unwrap(), (2, 2, rgba.to_vec()));
+        let webp = encode_raster("webp", 2, 2, &rgba).unwrap();
+        let mut decoder = image_webp::WebPDecoder::new(Cursor::new(webp)).unwrap();
+        let mut decoded = [0; 16];
+        decoder.read_image(&mut decoded).unwrap();
+        assert_eq!(decoded, rgba);
+        assert!(encode_raster("webp", 2, 2, &rgba[..3]).is_err());
+    }
+
+    #[test]
+    fn png_decoder_keeps_low_alpha_palette_colors() {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_palette(vec![123, 45, 67, 255, 255, 255]);
+        encoder.set_trns(vec![1, 255]);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[0, 1]).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(png_rgba(&bytes).unwrap(), (2, 1, vec![123, 45, 67, 1, 255, 255, 255, 255]));
+    }
+
     #[test]
     fn gif_roundtrip_preserves_colors_alpha_and_timing() {
         let options:AnimationOptions=serde_json::from_value(json!({"width":2,"height":1,"frames":[{"duration":25,"rgba":[255,0,0,255,0,0,255,0]},{"duration":25,"rgba":[0,255,0,255,0,0,0,0]}],"colors":4})).unwrap();
