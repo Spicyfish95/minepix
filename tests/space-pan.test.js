@@ -7,7 +7,7 @@ import {pointerMode} from '../src/interaction.js';
 
 const source=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
 function editor(keymap,playing=false){
- const handlers={},actions=[],context={space:true,playing,keymap,screenColorPicking:false,cancelCalls:0,window:{desktop:{cancelScreenColor:()=>{context.cancelCalls++;}}},modifiers:{alt:false,shift:false,grid:false},releasedHoldActionFor,
+ const handlers={},actions=[],context={space:true,playing,keymap,screenColorPicking:false,straightPreviewVisible:false,cancelCalls:0,window:{desktop:{cancelScreenColor:()=>{context.cancelCalls++;}}},modifiers:{alt:false,shift:false,grid:false},releasedHoldActionFor,
   onUI:(type,handler)=>{handlers[type]=handler;},$:()=>({open:false}),isTextTarget:()=>false,
   dispatch:action=>{actions.push(action);if(action==='play')context.playing=!context.playing;},drawOverlay:()=>{},
   syncInteraction:()=>{context.cursor=pointerMode({tool:'pencil',space:context.space,playing:context.playing}).cursor;}};
