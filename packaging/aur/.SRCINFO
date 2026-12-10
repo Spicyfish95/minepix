@@ -1,6 +1,6 @@
 pkgbase = minepix-bin
 	pkgdesc = Pixel art and frame animation editor
-	pkgver = 2.0.19
+	pkgver = 2.0.20
 	pkgrel = 1
 	url = https://github.com/Spicyfish95/minepix
 	arch = x86_64
@@ -14,11 +14,11 @@ pkgbase = minepix-bin
 	optdepends = xdg-desktop-portal: native file chooser integration
 	provides = minepix
 	conflicts = minepix
-	noextract = MinePix_2.0.19_amd64.deb
+	noextract = MinePix_2.0.20_amd64.deb
 	options = !strip
-	source = https://github.com/Spicyfish95/minepix/releases/download/minepix-v2.0.19/MinePix_2.0.19_amd64.deb
-	source = LICENSE-2.0.19::https://raw.githubusercontent.com/Spicyfish95/minepix/minepix-v2.0.19/LICENSE
-	sha256sums = a81f3307e7c19dc438c5f7db25b38e211358a1402c02495ce769e7c19e4bd4e7
+	source = https://github.com/Spicyfish95/minepix/releases/download/minepix-v2.0.20/MinePix_2.0.20_amd64.deb
+	source = LICENSE-2.0.20::https://raw.githubusercontent.com/Spicyfish95/minepix/minepix-v2.0.20/LICENSE
+	sha256sums = 1167cd719f9b9c8b9b1b64201a04e25f534df4cb956dbd26b3910b0e2f8812ed
 	sha256sums = 8225425fd38b1c0b7d0ac760471bf8190758351435e9210b9b3774ce54e0c379
 
 pkgname = minepix-bin

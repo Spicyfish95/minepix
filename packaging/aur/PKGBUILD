@@ -1,6 +1,6 @@
 # Maintainer: spicyfish
 pkgname=minepix-bin
-pkgver=2.0.19
+pkgver=2.0.20
 pkgrel=1
 pkgdesc='Pixel art and frame animation editor'
 arch=('x86_64')
@@ -15,7 +15,7 @@ _deb="MinePix_${pkgver}_amd64.deb"
 source=("${url}/releases/download/minepix-v${pkgver}/${_deb}"
         "LICENSE-${pkgver}::https://raw.githubusercontent.com/Spicyfish95/minepix/minepix-v${pkgver}/LICENSE")
 noextract=("${_deb}")
-sha256sums=('a81f3307e7c19dc438c5f7db25b38e211358a1402c02495ce769e7c19e4bd4e7'
+sha256sums=('1167cd719f9b9c8b9b1b64201a04e25f534df4cb956dbd26b3910b0e2f8812ed'
             '8225425fd38b1c0b7d0ac760471bf8190758351435e9210b9b3774ce54e0c379')
 
 package() {
