@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_CANVAS_BACKGROUND,validateCanvasBackground,applyCanvasBackground} from '../src/canvas-background.js';
+import {DEFAULT_CANVAS_BACKGROUND,validateCanvasBackground,applyCanvasBackground,drawCanvasCheckerboard} from '../src/canvas-background.js';
 import {createDocument,validateDocument} from '../src/model.js';
 
 test('背景设置校验尺寸和双颜色',()=>{
@@ -23,4 +23,17 @@ test('当前项目背景写入独立画布变量',()=>{
   assert.equal(values.get('--document-checker-size'),'36px');
   applyCanvasBackground(element,{size:6,color1:'#112233',color2:'#445566'},.5);
   assert.equal(values.get('--document-checker-size'),'6px');
+});
+
+test('棋盘绘制在平移时保持方格尺寸严格不变',()=>{
+  const rectsFor=left=>{
+    const rects=[],context={fillStyle:'',clearRect:()=>{},fillRect:(x,y,w,h)=>rects.push({color:context.fillStyle,x,y,w,h})};
+    drawCanvasCheckerboard(context,{width:400,height:200,left,top:10,right:left+120,bottom:130,size:4,color1:'#111111',color2:'#222222',zoom:3.90625,dpr:1});
+    return rects.filter(r=>r.color==='#222222');
+  };
+  const a=rectsFor(17),b=rectsFor(18),c=rectsFor(-9);
+  assert.equal(a.length,b.length);
+  assert.deepEqual(a.map(r=>[r.w,r.h]),b.map(r=>[r.w,r.h]));
+  assert.deepEqual(a.map(r=>[r.x-17,r.y,r.w,r.h]),b.map(r=>[r.x-18,r.y,r.w,r.h]));
+  assert.ok(c.every(r=>r.x>=0));
 });

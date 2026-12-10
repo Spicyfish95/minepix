@@ -67,3 +67,11 @@ test('deleting the foreground when only the transparent slot remains selects a v
  const {context:c,errors}=editor(doc);c.color='#ff0000';c.colorIndex=1;c.paletteSelection=new Set([1]);c.paletteActive=1;c.removeSelectedPaletteColors();
  assert.deepEqual(errors,[]);assert.equal(c.colorIndex,0);validateDocument(c.doc);
 });
+test('indexed mode allows repeatedly adding palette colors including duplicates',()=>{
+ const doc=createDocument(1,1);doc.palette=['#00000000','#ff0000'];convertColorMode(doc,'indexed',{palette:'current'});
+ const {context:c,errors}=editor(doc);
+ for(let step=0;step<3;step++){
+  c.mutate(()=>{const nextIndex=c.doc.palette.length;c.editIndexedPalette(c.doc,[...c.doc.palette,'#ff0000'],c.doc.palette.map((_,i)=>i).concat(null));c.colorIndex=nextIndex;},'已添加颜色',{colorsReady:true});
+ }
+ assert.deepEqual(errors,[]);assert.equal(c.doc.palette.length,5);assert.equal(c.colorIndex,4);validateDocument(c.doc);
+});

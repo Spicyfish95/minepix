@@ -60,3 +60,24 @@ test('grid selection snaps clicks and drags to whole cells and clips at canvas e
   const clipped=gridSelection(doc,{x:6,y:6,w:8,h:8},{x:7,y:7},{x:7,y:7});
   assert.deepEqual([clipped.x,clipped.y,clipped.w,clipped.h],[6,6,2,4]);assert.equal(count(clipped),8);
 });
+import { edgePanVelocity } from '../src/selection-autoscroll.js';
+import { floatingContains, flipFloatingRegion, selectionForRegion, selectionRectIntersectsCanvas, gridStepForDirection } from '../src/floating-selection.js';
+test('edge auto-scroll pans only when occluded canvas exists beyond the hovered viewport edge',()=>{
+  const rect={left:0,top:0,right:200,bottom:200,width:200,height:200};
+  assert.deepEqual(edgePanVelocity({clientX:195,clientY:100,rect,pan:{x:0,y:0},zoom:10,width:32,height:16}),{dx:-13,dy:0});
+  assert.deepEqual(edgePanVelocity({clientX:5,clientY:100,rect,pan:{x:0,y:0},zoom:10,width:32,height:16}),{dx:0,dy:0});
+  assert.deepEqual(edgePanVelocity({clientX:5,clientY:195,rect,pan:{x:-20,y:-10},zoom:10,width:32,height:32}),{dx:13,dy:-13});
+});
+test('floating helpers check containment, flipping, outside rectangle intersection and grid steps',()=>{
+  const doc=createDocument(8,8),region={x:2,y:1,w:2,h:2,data:[1,2,3,4],mask:Uint8Array.from([1,0,1,1])};
+  assert.equal(floatingContains(region,2,1),true);assert.equal(floatingContains(region,3,1),false);
+  const flipped=flipFloatingRegion(region,'x');
+  assert.deepEqual(flipped.data,[2,1,4,3]);assert.deepEqual([...flipped.mask],[0,1,1,1]);
+  const sel=selectionForRegion(doc,{...region,x:-1,y:0});
+  assert.deepEqual([sel.x,sel.y,sel.w,sel.h],[0,1,1,1]);
+  assert.equal(selectionRectIntersectsCanvas(doc,{x:-5,y:-5},{x:-1,y:2}),false);
+  assert.equal(selectionRectIntersectsCanvas(doc,{x:-5,y:2},{x:10,y:3}),true);
+  assert.deepEqual(gridStepForDirection({w:6,h:9},'right',false),[1,0]);
+  assert.deepEqual(gridStepForDirection({w:6,h:9},'right',true),[6,0]);
+  assert.deepEqual(gridStepForDirection({w:6,h:9},'down',true),[0,9]);
+});
