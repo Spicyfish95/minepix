@@ -1,5 +1,20 @@
 # 开发与验证
 
+## 修复画笔 Shift 连线撤销起点丢失与同色像素起点点击
+
+### 定向验证范围
+- **无头 Chromium 烟雾测试（`runDrawingGestureSmoke`、`runHistorySmoke`）**：验证画笔/橡皮擦在 `画起点 -> Shift 连线 -> 撤销` 后恢复连线起始点并保留 Shift 预览与重做能力；验证点击已绘制的同色像素（以及橡皮擦点击已透明像素）不产生空撤销步且正常记录起始点供后续 Shift 连线；验证常规稀疏编辑历史行为未受影响。
+- **已知环境限制**：宿主机 `/usr/bin/node` 缺少 `libsimdjson.so.37` 无法直接运行 `node --test`，以无头 Chromium 真实交互测试代替并在本节如实记录结果。
+
+### 变更与验证结果
+- **变更要点**：
+  - `src/app.js`：在 `finishGesture()` 中，铅笔／橡皮擦完成绘制且已写入撤销历史时记录 `entry.strokePoint = { before, after }`；即使像素未发生变化（如点击已有同色像素或橡皮擦点击已透明像素），也照常更新 `lastStrokePoint` 且不写入空撤销步。`actions.undo` / `actions.redo` 在恢复文档后按历史条目与 `validStrokePoint()` 同步还原起始点；`actions.clear` 清空画布时同样记录 `strokePoint`。
+  - `src/app.js`：`window.runDrawingGestureSmoke` 补充验证 Shift 连线撤销／重做后起始点与预览恢复、同色像素点击起点、同色起点 Shift 连线后撤销保留起点及橡皮擦透明像素点击起点。
+- **定向验证通过（无头 Chromium CDP）**：
+  - `window.runDrawingGestureSmoke()`：**24/24 通过**。
+  - `window.runHistorySmoke()`：**6/6 通过**。
+- **未运行项**：宿主机 `node --test` CLI（见上方已知环境限制）。
+
 ## 修复新建默认宽高与像素化尺寸上限
 
 ### 定向验证范围
