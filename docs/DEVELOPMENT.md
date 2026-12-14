@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 修复图层右键菜单闪现消失
+
+定向验证范围：将图层右键弹出菜单 `#layer-menu` 调整为 `popover="manual"` 并绑定基于当前所属文档（兼容主窗口与浮动图层窗口）的外部 `pointerdown` 与 `Escape` 关闭逻辑，避免 `contextmenu` 于 `pointerdown` 后触发、松开右键时的 `pointerup` 误触发 HTML Popover 轻关闭导致菜单闪退；同时避免每次右键对已在 `body` 中的菜单重复 `append`。计划在无头 Chromium 中通过真实 CDP 右键按下/释放时序（含存在其它自动浮层与多图层切换场景）、子菜单、内部参数交互、`Escape` 分级关闭、外部点击关闭、`[data-action]` 提交及 `app.js` 切片测试标记校验。
+
+验证结果：在无头 Chromium 中通过全部 10 项真实 CDP 右键与交互检查（`#layer-menu` 使用 `manual` 浮层；右键单层及存在其它 `auto` 浮层时 `mousePressed`→`mouseReleased` 后均保持开启；菜单已开时右键未遮挡的其它图层行切换活动图层并保持打开；菜单内修改混合模式与透明度保持打开；子菜单打开时首按 `Escape` 仅关子菜单、再按关闭 `#layer-menu`；点击外部画布同时关闭主/子菜单；点击子菜单动作执行编组并自动关闭主/子菜单）。已验证修改文件均为 LF、`git diff --check` 无异常及 7 个 `app.js` 切片测试检索标记完整。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，未在本地执行 Node CLI 测试；未推送远程或发布版本。
+
 ## 2.0.23 发布准备
 
 说明：`minepix-v2.0.22` 标签因 `tests/pixel-repair.test.js` 第 133 行遗留 `this.worker=w`（在严格模式 ESM 无绑定调用时抛出 `TypeError`）导致 CI 回归失败而未对外发布；按约定保留已推送标签 `minepix-v2.0.21` 与 `minepix-v2.0.22` 不删改不强推，已移除该多余赋值（提交 `e67f543`）并在无头 Chromium 逐字运行全部 5 个改动涉及的测试文件（共 33 项）全部通过，随后升级为 `2.0.23` 重新准备发布。

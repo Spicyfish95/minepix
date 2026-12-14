@@ -1,11 +1,16 @@
 import {uiGet,uiAll,uiQuery} from './ui-surfaces.js';
 const $=uiGet;
 const action=name=>uiQuery(`[data-action="${name}"]`);
-function popup(id,title,parent,nodes){
+function popup(id,title,parent,nodes,{manual=false}={}){
   const trigger=document.createElement('button'),panel=document.createElement('div');
   trigger.id=id+'-trigger';trigger.className='context-trigger';trigger.textContent=title+' ▾';trigger.setAttribute('popovertarget',id);trigger.setAttribute('aria-haspopup','dialog');trigger.setAttribute('aria-expanded','false');
-  panel.id=id;panel.className='context-popover';panel.popover='auto';panel.setAttribute('role','dialog');panel.setAttribute('aria-label',title);panel.append(...nodes);document.body.append(panel);parent.append(trigger);
-  panel.addEventListener('beforetoggle',event=>{trigger.setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='open'){const rect=panel.contextPoint||trigger.getBoundingClientRect(),view=trigger.ownerDocument.defaultView;panel.style.left=Math.max(8,Math.min(rect.left,view.innerWidth-290))+'px';panel.style.top='8px';requestAnimationFrame(()=>{panel.style.top=Math.max(8,Math.min(rect.bottom+5,view.innerHeight-panel.offsetHeight-8))+'px';panel.contextPoint=null;});}});
+  panel.id=id;panel.className='context-popover';panel.popover=manual?'manual':'auto';panel.setAttribute('role','dialog');panel.setAttribute('aria-label',title);panel.append(...nodes);document.body.append(panel);parent.append(trigger);
+  let dismissDoc=null;
+  const closeChildren=()=>{for(const child of panel.querySelectorAll('.context-child:popover-open'))child.hidePopover();};
+  const onOutsidePointerDown=event=>{if(panel.contains(event.target)||trigger.contains(event.target))return;panel.hidePopover();};
+  const onEscapeKeyDown=event=>{if(event.key!=='Escape')return;const child=panel.querySelector('.context-child:popover-open');if(child){child.hidePopover();return;}panel.hidePopover();};
+  const detachDismiss=()=>{if(!dismissDoc)return;dismissDoc.removeEventListener('pointerdown',onOutsidePointerDown,true);dismissDoc.removeEventListener('keydown',onEscapeKeyDown,true);dismissDoc=null;};
+  panel.addEventListener('beforetoggle',event=>{trigger.setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='open'){const rect=panel.contextPoint||trigger.getBoundingClientRect(),view=panel.ownerDocument.defaultView||trigger.ownerDocument.defaultView;if(manual){detachDismiss();dismissDoc=panel.ownerDocument;dismissDoc.addEventListener('pointerdown',onOutsidePointerDown,true);dismissDoc.addEventListener('keydown',onEscapeKeyDown,true);}panel.style.left=Math.max(8,Math.min(rect.left,view.innerWidth-290))+'px';panel.style.top='8px';requestAnimationFrame(()=>{if(!panel.matches(':popover-open'))return;panel.style.top=Math.max(8,Math.min(rect.bottom+5,view.innerHeight-panel.offsetHeight-8))+'px';panel.contextPoint=null;});}else{detachDismiss();closeChildren();}});
   panel.addEventListener('click',event=>{if(event.target.closest('[data-action]')){panel.hidePopover();trigger.focus({preventScroll:true});}});
   return trigger;
 }
@@ -31,7 +36,7 @@ export function initContextUI(){
   const layerHeading=uiQuery('.layer-heading>span');
   const blendLabel=$('layer-blend').closest('label'),opacityLabel=$('opacity').closest('label');
   for(const host of [blendLabel,opacityLabel])host.hidden=false;
-  popup('layer-menu','图层操作',layerHeading,[...uiAll('.layer-controls button,.layer-merge-controls button'),$('layer-continuous').closest('label'),blendLabel,opacityLabel]);
+  popup('layer-menu','图层操作',layerHeading,[...uiAll('.layer-controls button,.layer-merge-controls button'),$('layer-continuous').closest('label'),blendLabel,opacityLabel],{manual:true});
   for(const [id,text] of [['layer-blend','混合'],['opacity','不透明度']]){const host=$(id).closest('label'),name=document.createElement('span');name.textContent=text;for(const node of [...host.childNodes])if(node.nodeType===Node.TEXT_NODE)node.remove();host.prepend(name);}
   const opacityCaption=opacityLabel.querySelector('span'),opacityControl=document.createElement('span');
   opacityCaption.className='field-caption';opacityControl.className='field-control layer-opacity-control';
