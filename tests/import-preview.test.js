@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {fitPreview,zoomPreview,panPreview,previewMarkup} from '../src/import-preview.js';
 import {repairFields} from '../src/image-import.js';
 
-test('像素处理高级设置按用途分组，加载占位覆盖同一预览区域',()=>{
+test('像素处理参数按 xprite 用途分组，含快捷尺寸与原图对比入口',()=>{
  const fields=repairFields();
- for(const name of ['处理方式','网格与尺寸','采样与轮廓','输出与颜色'])assert.ok(fields.includes(`<legend>${name}</legend>`));
+ for(const name of ['像素','颜色','网格与采样','输出'])assert.ok(fields.includes(`<legend>${name}</legend>`));
  assert.equal((fields.match(/<fieldset/g)||[]).length,4);
+ assert.ok(fields.includes('id="repair-size-presets"'));
  assert.ok(previewMarkup.includes('id="import-preview-loading"'));
+ assert.ok(previewMarkup.includes('id="import-preview-compare"'));
 });
 
 test('适应内容填满可用空间，保持比例并居中',()=>{

@@ -567,6 +567,8 @@ body :is(#dock-layout,#floating-root) .timeline-timing-actions .timeline-duratio
 #image-import-preview #sheet-import-preview.panning{cursor:grabbing;}
 #image-import-preview [hidden]{display:none;}
 #import-preview-fit{position:absolute;top:8px;right:8px;width:30px;height:30px;background:var(--surface);}
+#import-preview-compare{position:absolute;top:8px;right:44px;height:30px;padding:0 10px;font-size:11px;background:var(--surface);border:1px solid var(--line);}
+#import-preview-compare.active{background:var(--accent-bg);color:var(--accent);border-color:var(--accent-line);}
 #import-preview-zoom{position:absolute;bottom:7px;right:9px;font-size:10px;background:var(--surface);padding:2px 5px;border-radius:4px;pointer-events:none;}
 #import-preview-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:repeating-conic-gradient(var(--checker-a) 0% 25%,var(--checker-b) 0% 50%) 0 0/32px 32px;animation:processing-grid 1.3s linear infinite;}
 #import-preview-loading svg{width:80px;height:80px;fill:none;stroke:var(--muted);stroke-width:2;}
@@ -574,6 +576,7 @@ body :is(#dock-layout,#floating-root) .timeline-timing-actions .timeline-duratio
 @keyframes processing-pixel{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
 @keyframes processing-grid{to{background-position:32px 32px}}
 #modal-content .repair-groups{display:grid;gap:8px;margin-top:10px;}
+#modal-content .repair-group[hidden],#modal-content .repair-option-row[hidden]{display:none;}
 #modal-content .repair-group{min-width:0;margin:0;padding:6px 8px 9px;border:1px solid var(--line);border-radius:6px;}
 #modal-content .repair-group legend{padding:0 5px;color:var(--accent);font-weight:600;}
 #modal-content .repair-group .repair-settings{margin-top:0;max-height:none;overflow:visible;}
@@ -710,8 +713,6 @@ body .form-field>select.field-control{
 }
 body .form-field :is(input,select):disabled{opacity:.45;cursor:default;background-color:var(--raised);}
 body .form-field:has(:disabled)>.field-caption{opacity:.55;}
-
-#modal-content .repair-settings .form-field:has(select[name="repair.mode"]){grid-column:span 2;}
 
 #normal-angle-guide{display:flex;align-items:center;gap:20px;margin-top:12px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:11px;}
 #normal-angle-guide svg{width:120px;height:120px;flex:0 0 120px;color:var(--accent);}

@@ -22,8 +22,10 @@ export function checkFormLayout(root,check,name){
  }
  const grids=[...root.querySelectorAll('.repair-settings')].filter(grid=>grid.getBoundingClientRect().width>0);
  for(const grid of grids){
-  const first=grid.querySelector(':scope>.form-field').getBoundingClientRect(),gap=parseFloat(getComputedStyle(grid).columnGap),pitch=first.width+gap;
-  const labels=[...grid.querySelectorAll('.form-field')];
+  const labels=[...grid.querySelectorAll('.form-field')].filter(el=>el.getBoundingClientRect().width>0);
+  if(!labels.length)continue;
+  const anchor=[...grid.querySelectorAll(':scope>.form-field')].find(el=>el.getBoundingClientRect().width>0)||labels[0];
+  const first=anchor.getBoundingClientRect(),gap=parseFloat(getComputedStyle(grid).columnGap),pitch=first.width+gap;
   check(name+'：分组各行列边界一致/'+grid.closest('fieldset').querySelector('legend').textContent,labels.every(label=>{
    const r=label.getBoundingClientRect(),column=Math.round((r.left-first.left)/pitch);
    return Math.abs(r.width-first.width)<1&&Math.abs(r.left-first.left-column*pitch)<1;

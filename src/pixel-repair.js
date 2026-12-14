@@ -1,4 +1,4 @@
-import {detectWithAlgorithm,pixelateImage,manualPixelGrid} from '../node_modules/@xprite/pixelate/dist/index.js';
+import {detectWithAlgorithm,pixelateImage,manualPixelGrid,removeBackground} from '../node_modules/@xprite/pixelate/dist/index.js';
 
 import {extractPalette,rgba} from './colors.js';
 import {rgbaPixels} from './formats/animation.js';
@@ -74,14 +74,79 @@ export const REPAIR_MIMES=['image/png','image/jpeg','image/webp','image/bmp'];
 export function imageMime(name){return({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',bmp:'image/bmp'})[name.split('.').pop().toLowerCase()]||null;}
 export function canRepairImage(file){return file.type==='image'&&REPAIR_MIMES.includes(file.mime||imageMime(file.name||''));}
 
-export const REPAIR_DEFAULTS={mode:'recover-grid',algorithm:'auto',colorPicker:'most-common',manual:false,cellWidth:8,cellHeight:8,targetWidth:64,targetHeight:64,method:'structure',blockPicker:false,prepass:'none',lineGuide:'union',outlineStrength:0,preserveDimensions:false,removeNoise:false,reduceColors:false,maxColors:16,adaptive:false,dither:'none',alphaMode:'straight'};
+export const REPAIR_SIZE_PRESETS=[16,32,64,128,256,512];
+
+export const REPAIR_DEFAULTS={
+ mode:'recover-grid',
+ findMethod:'auto',
+ gridSource:'uniform-grid',
+ algorithm:'auto',
+ convertAlgorithm:'pixeloe-lines',
+ autoGrid:true,
+ manual:false,
+ cellWidth:8,
+ cellHeight:8,
+ targetWidth:64,
+ targetHeight:64,
+ colorPicker:'two-stage',
+ method:'structure',
+ blockPicker:false,
+ prepass:'none',
+ lineGuide:'replace',
+ outlineStrength:0,
+ alphaMode:'premultiplied',
+ removeBackground:false,
+ preserveDimensions:false,
+ removeNoise:false,
+ reduceColors:false,
+ adaptive:false,
+ maxColors:16,
+ dither:'none',
+ palettePreset:'auto',
+ paletteColors:null,
+ autoFallback:false
+};
+
+export function resolveRepairAlgorithm(settings){
+ const method=settings.findMethod||settings.algorithm||'auto';
+ return method==='uniform-grid'?(settings.gridSource||'uniform-grid'):method;
+}
+
+export function resolveConvertOptions(settings){
+ const alg=settings.convertAlgorithm||settings.method||'pixeloe-lines';
+ if(alg==='pixeloe-lines')return{prepass:'pixeloe-lines',lineGuide:settings.lineGuide||'replace',colorPicker:'contrast',blockPicker:true,method:'structure',outlineStrength:0};
+ if(alg==='pixeloe')return{prepass:'pixeloe',lineGuide:'replace',colorPicker:'contrast',blockPicker:true,method:'structure',outlineStrength:0};
+ return{prepass:settings.prepass||'none',lineGuide:settings.lineGuide||'replace',method:alg,blockPicker:!!settings.blockPicker,colorPicker:settings.colorPicker||'two-stage',outlineStrength:settings.outlineStrength??0};
+}
 
 export function repairPixels(image,settings={}){
- const s={...REPAIR_DEFAULTS,...settings};let grid;
- if(s.mode==='recover-grid'){
-  grid=s.manual?manualPixelGrid(image,s.cellWidth,s.cellHeight):detectWithAlgorithm(image,s.algorithm,{width:s.targetWidth,height:s.targetHeight});
-  if(grid.reliable===false)throw new Error('未检测到可靠像素网格，请展开高级设置，指定网格尺寸或使用自定义输出尺寸。');
+ const s={...REPAIR_DEFAULTS,...settings};
+ const input=s.removeBackground?removeBackground(image):image;
+ const isManual=settings.manual!==undefined?!!settings.manual:settings.autoGrid!==undefined?!settings.autoGrid:false;
+ const effectiveAlgorithm=settings.findMethod!==undefined?resolveRepairAlgorithm(s):s.algorithm;
+ let effectiveMode=s.mode,grid,fellBackToConvert=false;
+ if(effectiveMode==='recover-grid'){
+  grid=isManual?manualPixelGrid(input,s.cellWidth,s.cellHeight):detectWithAlgorithm(input,effectiveAlgorithm,{width:s.targetWidth,height:s.targetHeight});
+  if(grid.reliable===false){
+   if(s.autoFallback&&effectiveAlgorithm==='auto'){effectiveMode='convert';grid=undefined;fellBackToConvert=true;}
+   else throw new Error('未检测到可靠像素网格，请关闭“自动网格”手动指定图块尺寸，或切换为“像素化”模式。');
+  }
  }
- const output=pixelateImage(image,{mode:s.mode,algorithm:s.algorithm,grid,colorPicker:s.colorPicker,targetWidth:s.targetWidth,targetHeight:s.targetHeight,method:s.method,blockPicker:s.blockPicker,prepass:s.prepass,lineGuide:s.lineGuide,outlineStrength:s.outlineStrength,preserveDimensions:s.preserveDimensions,removeNoise:s.removeNoise,alphaMode:s.alphaMode,...(s.reduceColors?{paletteSnap:{colors:s.maxColors,adaptive:s.adaptive,dither:s.dither}}:{})});
- return{...output,palette:s.reduceColors?repairPalette(output.data):null,grid:grid?{width:grid.width,height:grid.height,confidence:grid.confidence}:null};
+ const conv=effectiveMode==='convert'
+  ?(settings.convertAlgorithm===undefined&&settings.method!==undefined
+   ?{prepass:s.prepass,lineGuide:s.lineGuide,method:s.method,blockPicker:s.blockPicker,colorPicker:s.colorPicker,outlineStrength:s.outlineStrength}
+   :resolveConvertOptions(s))
+  :{prepass:s.prepass,lineGuide:s.lineGuide,method:s.method,blockPicker:s.blockPicker,colorPicker:s.colorPicker,outlineStrength:s.outlineStrength};
+ let paletteSnap;
+ if(s.reduceColors){
+  if(Array.isArray(s.paletteColors)&&s.paletteColors.length){
+   const palette=s.paletteColors.map(hex=>{const c=rgba(hex);return[c.r,c.g,c.b,c.a];}).filter(c=>c[3]>0);
+   if(palette.length)paletteSnap={palette,dither:s.dither};
+  }
+  if(!paletteSnap){
+   paletteSnap=s.adaptive?{adaptive:true,dither:s.dither}:{colors:Math.max(2,Math.min(256,Math.round(s.maxColors))),dither:s.dither};
+  }
+ }
+ const output=pixelateImage(input,{mode:effectiveMode,algorithm:effectiveAlgorithm,grid,colorPicker:conv.colorPicker,targetWidth:s.targetWidth,targetHeight:s.targetHeight,method:conv.method,blockPicker:conv.blockPicker,prepass:conv.prepass,lineGuide:conv.lineGuide,outlineStrength:conv.outlineStrength,preserveDimensions:s.preserveDimensions,removeNoise:s.removeNoise,alphaMode:s.alphaMode,...(paletteSnap?{paletteSnap}:{})});
+ return{...output,palette:s.reduceColors?repairPalette(output.data):null,grid:grid?{width:grid.width,height:grid.height,confidence:grid.confidence}:null,effectiveMode,fellBackToConvert};
 }

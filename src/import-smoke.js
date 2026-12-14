@@ -41,14 +41,14 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
   check('修复开始立即显示加载且禁用确定',$('modal-submit').disabled&&$('repair-status').classList.contains('loading')&&$('sheet-import-preview').getAttribute('aria-busy')==='true');
   check('处理中占位含耐心提示及不定进度条',!$('import-preview-loading').hidden&&$('sheet-import-preview').hidden&&!!$('import-preview-loading').querySelector('svg')&&$('import-preview-loading').textContent.includes('请耐心等待')&&!$('import-preview-progress').hasAttribute('value'));
   form.requestSubmit($('modal-submit'));check('处理中请求提交保持表单',$('modal').open&&JSON.stringify(documentState())===normal);
-  check('高级设置默认折叠且可展开',!$('repair-advanced').hidden&&!$('repair-advanced').open);$('repair-advanced').open=true;
+  check('设置默认展开并显示核心组',!$('repair-advanced').hidden&&$('repair-advanced').open);
   await new Promise(requestAnimationFrame);const content=$('modal-content');content.scrollTop=content.scrollHeight;await new Promise(requestAnimationFrame);const pinned=$('image-import-preview').getBoundingClientRect(),view=content.getBoundingClientRect();check('滚动高级设置到底部仍看得到处理预览',content.scrollTop>0&&pinned.top>=view.top-2&&pinned.bottom<=view.bottom+2&&getComputedStyle($('image-import-preview')).position==='sticky');
   await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
-  check('手动网格未开启时宽高禁用并置灰',form.elements['repair.cellWidth'].disabled&&form.elements['repair.cellHeight'].disabled&&+getComputedStyle(form.elements['repair.cellWidth']).opacity<1);
-  check('限色未开启时关联参数禁用',['adaptive','maxColors','dither'].every(key=>form.elements['repair.'+key].disabled));
+  check('自动网格开启时隐藏手动图块宽高',form.elements['repair.cellWidth'].disabled&&form.elements['repair.cellWidth'].closest('label').hidden&&form.elements['repair.cellHeight'].closest('label').hidden);
+  check('未限制颜色时隐藏预设与色数选项',['palettePreset','adaptive','maxColors','dither'].every(key=>form.elements['repair.'+key].disabled&&form.elements['repair.'+key].closest('label').hidden));
   check('默认自动算法完成预览且解锁确认',!$('error-dialog').open&&!$('modal-submit').disabled&&$('sheet-import-preview').width>0&&$('repair-status').textContent.includes('完成'));
-  input(form.elements['repair.manual'],true);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);
-  check('开启手动网格后宽高可编辑',!form.elements['repair.cellWidth'].disabled&&!form.elements['repair.cellHeight'].disabled);
+  input(form.elements['repair.autoGrid'],false);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);
+  check('关闭自动网格后显示图块宽高',!form.elements['repair.cellWidth'].disabled&&!form.elements['repair.cellWidth'].closest('label').hidden&&!form.elements['repair.cellHeight'].closest('label').hidden);
   check('快速调整参数重新锁定确认',$('modal-submit').disabled);
   await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
   check('新配置预览为8×8处理结果',!$('error-dialog').open&&$('sheet-import-info').textContent.includes('处理结果 8 × 8')&&form.elements.width.value==='8');
@@ -57,7 +57,7 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
   await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
   const listedColors=()=>[...$('repair-palette-colors').querySelectorAll('code')].map(el=>el.textContent);
   const limitedColors=listedColors();
-  check('开启限色后关联参数可编辑',['adaptive','maxColors','dither'].every(key=>!form.elements['repair.'+key].disabled));
+  check('开启限色后关联参数显示且可编辑',['palettePreset','adaptive','maxColors','dither'].every(key=>!form.elements['repair.'+key].disabled&&!form.elements['repair.'+key].closest('label').hidden));
   check('限色显示色块与HEX列表',!$('repair-palette').hidden&&limitedColors.length>0&&limitedColors.length<=4&&$('repair-palette-colors').querySelectorAll('.repair-palette-swatch').length===limitedColors.length&&+$('repair-palette-count').textContent===limitedColors.length);
   const preview=$('sheet-import-preview').toDataURL();
   form.requestSubmit($('modal-submit'));await pending;
@@ -73,19 +73,22 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
   $('modal').close('cancel');await pending;
   const file=await window.desktop.open();await importFile({...file,data:'bad'}).catch(error=>window.dispatchEvent(new ErrorEvent('error',{error})));
   check('损坏图片显示错误框并保留文档',$('error-dialog').open&&documentState()===repaired);$('error-dialog').close();
-  // A uniform image has no recoverable grid: show a repair failure, keep confirmation locked, then recover through normal import.
+  // A uniform image has no recoverable grid: auto mode falls back cleanly, while fixed-grid fails and recovers via normal import.
   const blank=document.createElement('canvas');blank.width=32;blank.height=32;
   pending=importFile({type:'image',name:'blank.png',data:blank.toDataURL().split(',')[1]},true);await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');
+  await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
+  check('无网格图片在自动模式下回退为像素化',!$('error-dialog').open&&form.elements['repair.mode'].value==='convert'&&$('repair-status').textContent.includes('自动切换为像素化'));
+  input(form.elements['repair.mode'],'recover-grid');input(form.elements['repair.findMethod'],'uniform-grid');
   await waitFor(()=>$('error-dialog').open);
-  check('算法失败弹窗且确定保持禁用',$('modal-submit').disabled&&$('error-detail').textContent.includes('像素处理失败'));$('error-dialog').close();input(form.elements.processing,'normal');
+  check('指定固定网格失败时弹窗且确定保持禁用',$('modal-submit').disabled&&$('error-detail').textContent.includes('像素处理失败'));$('error-dialog').close();input(form.elements.processing,'normal');
   check('失败后可切回普通导入继续',!$('modal-submit').disabled);$('modal').close('cancel');await pending;
-  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.targetWidth'],0);input(form.elements.processing,'normal');
+  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.maxColors'],0);input(form.elements.processing,'normal');
   check('无效高级参数不会阻止普通导入',form.checkValidity()&&!$('modal-submit').disabled&&form.elements['repair.targetWidth'].disabled);$('modal').close('cancel');await pending;
   const svg=btoa('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>');
   pending=importFile({type:'image',name:'other.svg',mime:'image/svg+xml',data:svg},true);await waitFor(()=>$('modal').open);
   check('可显示但非工具支持类型无修复选项',!$('modal-form').elements.processing&&!$('repair-advanced'));$('modal').close('cancel');await pending;
   // Verify the same palette is carried into a sliced import and reset on mode changes.
-  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.manual'],true);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);input(form.elements['repair.reduceColors'],true);input(form.elements['repair.maxColors'],2);
+  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.autoGrid'],false);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);input(form.elements['repair.reduceColors'],true);input(form.elements['repair.maxColors'],2);
   await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
   const twoColors=listedColors();check('限色参数变化更新列表',twoColors.length<=2&&twoColors.length<limitedColors.length);
   input(form.elements['repair.reduceColors'],false);await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
@@ -97,21 +100,22 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
   form.requestSubmit($('modal-submit'));await pending;
   check('精灵表导入后自动设置当前色板',documentState().frames.length===2&&JSON.stringify(documentState().palette)===JSON.stringify(sheetColors));
   // Leave a completed preview open for visual inspection in both source and packaged runs.
-  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.manual'],true);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);input(form.elements['repair.reduceColors'],true);await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);$('repair-advanced').open=true;
+  pending=openDocument();await waitFor(()=>$('modal').open);form=$('modal-form');input(form.elements.processing,'repair');input(form.elements['repair.autoGrid'],false);input(form.elements['repair.cellWidth'],8);input(form.elements['repair.cellHeight'],8);input(form.elements['repair.reduceColors'],true);await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
 
-  check('禁用项显示具体解锁条件',form.elements['repair.method'].closest('label').title.includes('转为像素画')&&$('repair-unlock-hints').textContent.includes('PixelOE 线条轮廓'));
-  input(form.elements['repair.prepass'],'pixeloe-lines');check('选择线条轮廓可启用线稿引导',!form.elements['repair.lineGuide'].disabled);input(form.elements['repair.prepass'],'none');
-  input(form.elements['repair.mode'],'convert');
-  check('转换模式未开启按块采色时采色下拉禁用',form.elements['repair.colorPicker'].disabled&&!form.elements['repair.method'].disabled);
-  input(form.elements['repair.blockPicker'],true);check('开启按块采色启用采色并禁用缩小采样',!form.elements['repair.colorPicker'].disabled&&form.elements['repair.method'].disabled);
+  check('像素修复模式下隐藏像素化专用算法与按块开关',form.elements['repair.convertAlgorithm'].closest('label').hidden&&form.elements['repair.blockPicker'].closest('label').hidden);
+  input(form.elements['repair.mode'],'convert');input(form.elements['repair.convertAlgorithm'],'pixeloe-lines');
+  check('PixelOE线条算法显示线稿引导并隐藏按块开关',!form.elements['repair.lineGuide'].closest('label').hidden&&form.elements['repair.blockPicker'].closest('label').hidden);
+  input(form.elements['repair.convertAlgorithm'],'structure');
+  check('常规像素化未开启按块采色时隐藏像素颜色并显示轮廓保护',form.elements['repair.colorPicker'].closest('label').hidden&&!form.elements['repair.outlineStrength'].closest('label').hidden);
+  input(form.elements['repair.blockPicker'],true);check('开启按块采色显示像素颜色并隐藏轮廓保护',!form.elements['repair.colorPicker'].closest('label').hidden&&form.elements['repair.outlineStrength'].closest('label').hidden);
   input(form.elements['repair.mode'],'recover-grid');await waitFor(()=>!$('modal-submit').disabled||$('error-dialog').open);
   const modeControl=form.elements['repair.mode'],style=getComputedStyle(modeControl),measure=document.createElement('canvas').getContext('2d');measure.font=style.font;
   check('处理模式文字与下拉箭头不重叠',modeControl.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)>=measure.measureText(modeControl.selectedOptions[0].textContent).width);
   check('限色列表按色系及亮度排列',JSON.stringify(listedColors())===JSON.stringify(['#ff0000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff','#ffffff','#505050']));
   window.minepixLocale.set('en');await new Promise(r=>setTimeout(r,50));
-  check('高级设置参数及所有选项可切换英文',!/[\u3400-\u9fff]/.test($('repair-advanced').textContent)&&form.elements['repair.algorithm'].options[0].textContent==='Auto'&&form.elements.processing.options[1].textContent==='Pixel processing');
+  check('高级设置参数及所有选项可切换英文',!/[\u3400-\u9fff]/.test($('repair-advanced').textContent)&&form.elements['repair.findMethod'].options[0].textContent==='Auto'&&form.elements.processing.options[1].textContent==='Pixel processing');
   window.minepixLocale.set('zh');await new Promise(r=>setTimeout(r,50));
-  check('切回中文恢复参数与选项且保留设置',form.elements['repair.algorithm'].options[0].textContent==='自动'&&form.elements['repair.cellWidth'].value==='8'&&form.elements['repair.manual'].checked);
+  check('切回中文恢复参数与选项且保留设置',form.elements['repair.findMethod'].options[0].textContent==='自动'&&form.elements['repair.cellWidth'].value==='8'&&!form.elements['repair.autoGrid'].checked);
   check('限色色板列表可见且无水平溢出',!$('repair-palette').hidden&&$('repair-palette-colors').scrollWidth<=$('repair-palette-colors').clientWidth+1);
   const WorkerClass=window.Worker;let burstWorkers=0;window.Worker=class extends WorkerClass{constructor(...args){super(...args);burstWorkers++;}};
   try{
@@ -120,7 +124,7 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
    await new Promise(resolve=>setTimeout(resolve,100));check('像素参数未稳定时不启动后台生成',burstWorkers===0);
    await waitFor(()=>!$('modal-submit').disabled);check('像素连续参数只生成最后一次',burstWorkers===1&&$('import-preview-loading').hidden&&$('image-import-preview').getAttribute('aria-busy')==='false');
   }finally{window.Worker=WorkerClass;}
-  const settings=$('repair-advanced').querySelector('.repair-settings');check('高级参数为紧凑布局',getComputedStyle(settings).gridTemplateColumns.split(' ').length===4&&form.elements['repair.algorithm'].getBoundingClientRect().height<=30);
+  const settings=$('repair-advanced').querySelector('.repair-settings');check('高级参数为紧凑布局',getComputedStyle(settings).gridTemplateColumns.split(' ').length===4&&form.elements['repair.findMethod'].getBoundingClientRect().height<=30);
   const control=name=>form.elements['repair.'+name],label=name=>control(name).closest('label');
   const groups=[...$('repair-advanced').querySelectorAll('.repair-settings')];
   check('各分组普通参数先于开关且开关从新行开始',groups.every(group=>{
@@ -130,14 +134,14 @@ export async function pixelRepairSmoke({$,openDocument,importFile,documentState,
    return children.slice(firstRow).every(el=>el.classList.contains('repair-option-row'))&&children.slice(0,firstRow).every(el=>!el.querySelector('input[type=checkbox]')&&el.getBoundingClientRect().bottom<=rowTop+1);
   }));
   const isolatedRow=names=>{
-   const row=control(names[0]).closest('.repair-option-row'),bounds=row.getBoundingClientRect(),items=[...row.querySelectorAll('input,select')];
+   const row=control(names[0]).closest('.repair-option-row'),bounds=row.getBoundingClientRect(),items=[...row.querySelectorAll('input,select')].filter(el=>!el.closest('label').hidden);
    return items.map(el=>el.name).join(',')===names.map(name=>'repair.'+name).join(',')&&names.every((name,i)=>{
     const r=label(name).getBoundingClientRect();return r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1&&(i===0||r.left>=label(names[i-1]).getBoundingClientRect().right);
    })&&Math.abs(bounds.width-row.parentElement.getBoundingClientRect().width)<12;
   };
-  check('指定网格开关及宽高独占一行且开关在前',isolatedRow(['manual','cellWidth','cellHeight']));
-  check('按块采色开关及采色下拉独占一行且开关在前',isolatedRow(['blockPicker','colorPicker']));
-  check('限色开关及关联参数独占一行且开关在前',isolatedRow(['reduceColors','adaptive','maxColors','dither']));
+  check('限制颜色与自适应颜色数独占一行',isolatedRow(['reduceColors','adaptive']));
+  check('自动网格开关独占一行',isolatedRow(['autoGrid']));
+  check('输出开关独占一行',isolatedRow(['removeBackground','removeNoise','preserveDimensions']));
   content.scrollTop=content.scrollHeight;
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);check('高级设置无水平溢出',form.scrollWidth<=form.clientWidth+1);

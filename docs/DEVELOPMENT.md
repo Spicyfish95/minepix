@@ -1,5 +1,17 @@
 # 开发与验证
 
+## 按 xprite 逻辑重构像素处理选项与操作
+
+定向验证与 xprite.cc 对齐的像素处理参数、动态显隐、预设色板、去除背景、无网格自动回退与原图对比：
+
+1. 重组为「像素」「颜色」「网格与采样」「输出」4 组，按模式与开关动态显隐（消除冗余置灰与条件列表），宽度/高度保留 `16–512` 快捷预设及失焦按比例联动。
+2. 像素修复默认 `Two-Stage` 采色与开启自动网格；固定网格模式联动「网格来源」，像素化模式统一单列「算法」并支持 `PixelOE + 线条轮廓`、`PixelOE` 及通用降采样/轮廓保护。
+3. 颜色限制支持颜色数、自适应、抖动与调色板预设（`自动` + MinePix 内置/用户色板）；输出支持「去除纯色背景」「去除噪点」「保持原始尺寸」及自动检测失败回退像素化；预览区支持「对比原图」切换。
+
+计划验证范围：更新 [pixel-repair.test.js](../tests/pixel-repair.test.js)、[import-preview.test.js](../tests/import-preview.test.js) 与 [import-smoke.js](../src/import-smoke.js)，并在无头 Chromium + WASM Worker 中实测导入弹窗与当前图层像素处理的全量参数切换、布局检查、调色板映射、去背景、自动回退及英文切换。
+
+验证结果：在无头 Chromium 中通过全部 80 项单元与实际 WASM Worker UI 检查（包含：`repairControlVisibility` 动态显隐、`resolveRepairAlgorithm`/`resolveConvertOptions`、`removeBackground` 去纯色背景、Game Boy 调色板预设映射、`autoFallback` 无网格自动回退像素化；导入弹窗 4 组默认展开与 `16–512` 尺寸预设、`对比原图` 切换、固定网格显示网格来源、关闭自动网格显示手动图块、失焦比例联动切至自定义大小、PixelOE 线稿引导与保留结构轮廓保护显隐、各参数切换状态下 `checkFormLayout` 全量校验、英文界面无中文残留；纯色图自动回退为像素化模式；当前图层像素处理 `checkFormLayout`、`对比原图`、调整画布及撤销恢复）。静态检查确认 `image-import-size` 正则兼容；全仓库 456 个文件 LF/链接/导入完整性检查及 `git diff --check` 通过。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，故未直接运行 Node CLI 与前端构建。
+
 ## 标签栏长文件名、像素处理比例联动与卡死修复、当前图层像素处理
 
 定向验证以下 4 项修复与功能：

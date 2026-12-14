@@ -68,14 +68,41 @@ test('红色色相环首尾同组，色阶不随像素频率或输入顺序变�
 });
 
 
-test('每项禁用参数都有可操作的解锁条件',async()=>{
- const {repairControlReasons}=await import('../src/image-import.js');
- const base={mode:'recover-grid',manual:false,blockPicker:false,reduceColors:false,prepass:'pixeloe'};
- const locked=repairControlReasons(base);for(const key of ['method','blockPicker','lineGuide','cellWidth','cellHeight','dither'])assert.ok(locked[key]);
- const convert=repairControlReasons({...base,mode:'convert'});assert.equal(convert.method,'');assert.equal(convert.blockPicker,'');assert.ok(convert.colorPicker);
- assert.equal(repairControlReasons({...base,mode:'convert',blockPicker:true}).colorPicker,'');
- const enabled=repairControlReasons({...base,manual:true,reduceColors:true,prepass:'pixeloe-lines'});
- for(const key of ['cellWidth','cellHeight','lineGuide','maxColors','adaptive','dither'])assert.equal(enabled[key],'');
+test('按模式与开关动态显隐参数，无冗余置灰项',async()=>{
+ const {repairControlVisibility}=await import('../src/image-import.js');
+ const base={mode:'recover-grid',autoGrid:true,findMethod:'auto',convertAlgorithm:'pixeloe-lines',blockPicker:false,reduceColors:false,adaptive:false,palettePreset:'auto'};
+ const autoVis=repairControlVisibility(base);
+ assert.equal(autoVis.findMethod,true);assert.equal(autoVis.gridSource,false);assert.equal(autoVis.cellWidth,false);assert.equal(autoVis.convertAlgorithm,false);assert.equal(autoVis.colorPicker,true);assert.equal(autoVis.palettePreset,false);
+ const fixed=repairControlVisibility({...base,findMethod:'uniform-grid'});assert.equal(fixed.gridSource,true);
+ const manual=repairControlVisibility({...base,autoGrid:false});assert.equal(manual.findMethod,false);assert.equal(manual.cellWidth,true);assert.equal(manual.cellHeight,true);
+ const pixeloe=repairControlVisibility({...base,mode:'convert',convertAlgorithm:'pixeloe-lines'});
+ assert.equal(pixeloe.convertAlgorithm,true);assert.equal(pixeloe.lineGuide,true);assert.equal(pixeloe.blockPicker,false);assert.equal(pixeloe.outlineStrength,false);
+ const structure=repairControlVisibility({...base,mode:'convert',convertAlgorithm:'structure'});
+ assert.equal(structure.lineGuide,false);assert.equal(structure.blockPicker,true);assert.equal(structure.outlineStrength,true);assert.equal(structure.colorPicker,false);
+ assert.equal(repairControlVisibility({...base,mode:'convert',convertAlgorithm:'structure',blockPicker:true}).colorPicker,true);
+ const colored=repairControlVisibility({...base,reduceColors:true,palettePreset:'auto',adaptive:false});
+ assert.equal(colored.palettePreset,true);assert.equal(colored.maxColors,true);assert.equal(colored.adaptive,true);assert.equal(colored.dither,true);
+ assert.equal(repairControlVisibility({...base,reduceColors:true,palettePreset:'gameboy'}).maxColors,false);
+ assert.equal(repairControlVisibility({...base,reduceColors:true,adaptive:true}).maxColors,false);
+});
+
+test('支持去除纯色背景、预设调色板映射及无可靠网格自动回退像素化',()=>{
+ const bordered={width:4,height:4,data:new Uint8ClampedArray([
+  255,255,255,255, 255,255,255,255, 255,255,255,255, 255,255,255,255,
+  255,255,255,255, 255,0,0,255,     0,255,0,255,     255,255,255,255,
+  255,255,255,255, 0,0,255,255,     255,0,0,255,     255,255,255,255,
+  255,255,255,255, 255,255,255,255, 255,255,255,255, 255,255,255,255
+ ])};
+ const cleared=repairPixels(bordered,{autoGrid:false,cellWidth:1,cellHeight:1,removeBackground:true});
+ assert.equal(cleared.data[3],0);assert.equal(cleared.data[(1*4+1)*4+3],255);
+
+ const gameboy=['#0F380F','#306230','#8BAC0F','#9BBC0F'];
+ const snapped=repairPixels(image(),{autoGrid:false,cellWidth:2,cellHeight:2,reduceColors:true,paletteColors:gameboy});
+ assert.ok(snapped.palette.every(color=>gameboy.map(c=>c.toLowerCase()).includes(color)));
+
+ const blank={width:8,height:8,data:new Uint8ClampedArray(8*8*4).fill(200)};
+ const fallback=repairPixels(blank,{mode:'recover-grid',autoGrid:true,findMethod:'auto',autoFallback:true,targetWidth:4,targetHeight:4,convertAlgorithm:'nearest'});
+ assert.equal(fallback.fellBackToConvert,true);assert.equal(fallback.effectiveMode,'convert');assert.deepEqual([fallback.width,fallback.height],[4,4]);
 });
 
 

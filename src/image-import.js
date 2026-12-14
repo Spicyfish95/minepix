@@ -1,65 +1,111 @@
 import {createImportPreview,previewMarkup} from './import-preview.js';
 import {createDocument,assertCapacity} from './model.js';
 import {sheetImportPlan} from './formats/sprite-sheet.js';
-import {canRepairImage,imageMime,REPAIR_DEFAULTS,defaultRepairTargetSize,proportionalTargetSize} from './pixel-repair.js';
+import {canRepairImage,imageMime,REPAIR_DEFAULTS,REPAIR_SIZE_PRESETS,defaultRepairTargetSize,proportionalTargetSize} from './pixel-repair.js';
+import {listPaletteLibrary,paletteById} from './palette-library.js';
 import {createRepairClient} from './pixel-repair-client.js';
 import {blitRaster,loadRaster,resizeRaster,showRaster} from './raster-pixels.js';
 import {rgbaPixels} from './formats/animation.js';
 import {PROCESSING_MESSAGES} from './processing-state.js';
 
-export const PROCESSING_OPTION_LABELS={"auto": "自动", "edge-grid": "边缘网格", "uniform-grid": "均匀网格", "frame-lattice": "边框格点", "pitch-lattice": "间距格点", "color-period": "颜色周期", "border-runs": "边界连续段", "edge-spacing": "边缘间距", "custom-size": "自定义尺寸", "resize": "缩放", "most-common": "最常见颜色", "average": "平均颜色", "median": "中位颜色", "k-means": "K 均值聚类", "contrast": "对比度", "nearest": "最近邻", "structure": "保留结构", "two-stage": "双阶段", "dual-rt-two-stage": "双向双阶段", "box": "区域平均", "most-frequent": "最高频颜色", "dominant": "主色", "none": "无", "pixeloe": "PixelOE 轮廓", "pixeloe-lines": "PixelOE 线条轮廓", "union": "联合引导", "replace": "替换引导", "straight": "直通 Alpha", "premultiplied": "预乘 Alpha", "ordered": "有序抖动", "floyd-steinberg": "Floyd–Steinberg 抖动"};
+export const PROCESSING_OPTION_LABELS={"auto": "自动", "edge-grid": "灵活网格", "uniform-grid": "固定网格", "frame-lattice": "整图", "pitch-lattice": "像素间距", "color-period": "颜色周期", "border-runs": "边框色段", "edge-spacing": "边界间距", "custom-size": "自定义大小", "most-common": "最常见颜色", "average": "平均颜色", "median": "中位颜色", "k-means": "K 均值聚类", "contrast": "对比度", "nearest": "最近邻", "structure": "保留结构", "two-stage": "双阶段", "dual-rt-two-stage": "双向双阶段", "box": "区域平均", "most-frequent": "最高频颜色", "dominant": "主色", "none": "关", "pixeloe": "PixelOE", "pixeloe-lines": "PixelOE + 线条轮廓", "union": "联合引导", "replace": "替换引导", "ordered": "有序抖动", "floyd-steinberg": "Floyd–Steinberg"};
 
-const select=(name,label,items)=>`<label>${label}<select name="repair.${name}">${items.map(item=>{const[value,text]=Array.isArray(item)?item:[item,PROCESSING_OPTION_LABELS[item]];return`<option value="${value}">${text}</option>`;}).join('')}</select></label>`;
-const number=(name,label,min,max,value,step=1)=>`<label>${label}<input name="repair.${name}" type="number" min="${min}" max="${max}" step="${step}" value="${value}" required></label>`;
-const checkbox=(name,label)=>`<label><input name="repair.${name}" type="checkbox">${label}</label>`;
-export function repairFields(){return '<details id="repair-advanced" hidden><summary>高级设置</summary><div class="repair-groups"><fieldset class="repair-group"><legend>处理方式</legend><div class="repair-settings">'+
- select('mode','处理模式',[['recover-grid','恢复像素网格'],['convert','转为像素画']])+
- '</div></fieldset><fieldset class="repair-group"><legend>网格与尺寸</legend><div class="repair-settings">'+
- select('algorithm','网格算法',['auto','edge-grid','uniform-grid','frame-lattice','pitch-lattice','color-period','border-runs','edge-spacing','custom-size'])+
- number('targetWidth','目标宽度',1,512,64)+number('targetHeight','目标高度',1,512,64)+
- '<div class="repair-option-row">'+checkbox('manual','指定网格尺寸')+number('cellWidth','网格宽',1,128,8)+number('cellHeight','网格高',1,128,8)+'</div>'+
- '</div></fieldset><fieldset class="repair-group"><legend>采样与轮廓</legend><div class="repair-settings">'+
- select('method','缩小采样',['structure','nearest','box','most-frequent','dominant','two-stage'])+
- select('prepass','轮廓预处理',['none','pixeloe','pixeloe-lines'])+select('lineGuide','线稿引导',['union','replace'])+
+const select=(name,label,items,selected=null)=>`<label>${label}<select name="repair.${name}">${items.map(item=>{const[value,text]=Array.isArray(item)?item:[item,PROCESSING_OPTION_LABELS[item]];return`<option value="${value}"${value===selected?' selected':''}>${text}</option>`;}).join('')}</select></label>`;
+const number=(name,label,min,max,value,step=1,list='')=>`<label>${label}<input name="repair.${name}" type="number" min="${min}" max="${max}" step="${step}" value="${value}"${list?` list="${list}"`:''} required></label>`;
+const checkbox=(name,label,checked=false)=>`<label><input name="repair.${name}" type="checkbox"${checked?' checked':''}>${label}</label>`;
+export function repairFields(){
+ const paletteItems=[['auto','自动'],...listPaletteLibrary().map(entry=>[entry.id,entry.name])];
+ const sizeList=`<datalist id="repair-size-presets">${REPAIR_SIZE_PRESETS.map(size=>`<option value="${size}">${size} px</option>`).join('')}</datalist>`;
+ return '<details id="repair-advanced" hidden><summary>像素处理设置</summary>'+sizeList+'<div class="repair-groups">'+
+ '<fieldset class="repair-group"><legend>像素</legend><div class="repair-settings">'+
+ select('mode','处理模式',[['recover-grid','像素修复'],['convert','像素化']],'recover-grid')+
+ select('findMethod','查找像素的方式',[['auto','自动'],['uniform-grid','固定网格'],['edge-grid','灵活网格'],['custom-size','自定义大小']],'auto')+
+ select('gridSource','网格来源',[['uniform-grid','边缘'],['frame-lattice','整图'],['pitch-lattice','像素间距'],['color-period','颜色周期'],['border-runs','边框色段'],['edge-spacing','边界间距']],'uniform-grid')+
+ select('convertAlgorithm','算法',[['pixeloe-lines','PixelOE + 线条轮廓'],['pixeloe','PixelOE'],['structure','保留结构'],['dominant','主色'],['most-frequent','最高频颜色'],['box','区域平均'],['nearest','最近邻'],['two-stage','双阶段']],'pixeloe-lines')+
+ select('lineGuide','线稿引导',[['replace','替换引导'],['union','联合引导']],'replace')+
+ number('targetWidth','宽度',1,512,64,1,'repair-size-presets')+
+ number('targetHeight','高度',1,512,64,1,'repair-size-presets')+
+ '</div></fieldset>'+
+ '<fieldset class="repair-group"><legend>颜色</legend><div class="repair-settings">'+
+ select('palettePreset','调色板预设',paletteItems,'auto')+
+ number('maxColors','颜色数',2,256,16)+
+ select('dither','抖动',[['none','关'],['ordered','有序抖动'],['floyd-steinberg','Floyd–Steinberg']],'none')+
+ '<div class="repair-option-row repair-color-options">'+checkbox('reduceColors','限制颜色')+checkbox('adaptive','自适应颜色数')+'</div>'+
+ '</div></fieldset>'+
+ '<fieldset class="repair-group"><legend>网格与采样</legend><div class="repair-settings">'+
+ select('colorPicker','像素颜色',['two-stage','most-common','average','median','k-means','contrast','nearest','structure','dual-rt-two-stage'],'two-stage')+
  number('outlineStrength','轮廓保护',0,100,0)+
- '<div class="repair-option-row">'+checkbox('blockPicker','转换时按块采色')+select('colorPicker','每格采色',['most-common','average','median','k-means','contrast','nearest','structure','two-stage','dual-rt-two-stage'])+'</div>'+
- '<div class="repair-option-row">'+checkbox('removeNoise','去除相近颜色噪点')+'</div>'+
- '</div></fieldset><fieldset class="repair-group"><legend>输出与颜色</legend><div class="repair-settings">'+
- select('alphaMode','透明度采样',['straight','premultiplied'])+
- '<div class="repair-option-row">'+checkbox('preserveDimensions','保持原图尺寸')+'</div>'+
- '<div class="repair-option-row repair-color-options">'+checkbox('reduceColors','限制颜色')+checkbox('adaptive','自适应颜色数量')+
- number('maxColors','最大颜色数',1,256,16)+select('dither','限色抖动',['none','ordered','floyd-steinberg'])+'</div>'+
- '</div></fieldset></div><details class="repair-unlock-help"><summary>参数启用条件</summary><ul id="repair-unlock-hints"></ul></details><p class="muted">恢复模式使用网格算法、网格尺寸与每格采色；转换模式使用目标尺寸和缩小采样。自定义尺寸算法也使用目标宽高。限色抖动仅在限制颜色开启时生效。</p></details>';}
+ number('cellWidth','图块宽度',1,128,8)+
+ number('cellHeight','图块高度',1,128,8)+
+ '<div class="repair-option-row">'+checkbox('autoGrid','自动网格',true)+checkbox('blockPicker','按块采色')+'</div>'+
+ '</div></fieldset>'+
+ '<fieldset class="repair-group"><legend>输出</legend><div class="repair-settings">'+
+ '<div class="repair-option-row">'+checkbox('removeBackground','去除纯色背景')+checkbox('removeNoise','去除噪点')+checkbox('preserveDimensions','保持原始尺寸')+'</div>'+
+ '</div></fieldset>'+
+ '</div></details>';
+}
 
-export function repairControlReasons(settings){
- const recover=settings.mode==='recover-grid',manual=recover&&settings.manual;
+export function repairControlVisibility(settings){
+ const recover=settings.mode==='recover-grid',autoGrid=recover&&!!settings.autoGrid;
+ const pixeloe=!recover&&(settings.convertAlgorithm==='pixeloe-lines'||settings.convertAlgorithm==='pixeloe');
  return{
-  manual:recover?'':'将处理模式切换为“恢复像素网格”',
-  algorithm:!recover?'将处理模式切换为“恢复像素网格”':manual?'关闭“指定网格尺寸”，使用自动网格算法':'',
-  cellWidth:manual?'':'选择“恢复像素网格”并开启“指定网格尺寸”',cellHeight:manual?'':'选择“恢复像素网格”并开启“指定网格尺寸”',
-  blockPicker:recover?'将处理模式切换为“转为像素画”':'',
-  colorPicker:!recover&&!settings.blockPicker?'开启“转换时按块采色”，或切换为“恢复像素网格”':'',
-  method:recover?'选择“转为像素画”并关闭“转换时按块采色”':settings.blockPicker?'关闭“转换时按块采色”':'',
-  adaptive:settings.reduceColors?'':'开启“限制颜色”',maxColors:settings.reduceColors?'':'开启“限制颜色”',dither:settings.reduceColors?'':'开启“限制颜色”',
-  lineGuide:settings.prepass==='pixeloe-lines'?'':'将轮廓预处理切换为“PixelOE 线条轮廓”'
+  mode:true,
+  findMethod:autoGrid,
+  gridSource:autoGrid&&settings.findMethod==='uniform-grid',
+  convertAlgorithm:!recover,
+  lineGuide:!recover&&settings.convertAlgorithm==='pixeloe-lines',
+  targetWidth:true,
+  targetHeight:true,
+  reduceColors:true,
+  palettePreset:!!settings.reduceColors,
+  adaptive:!!settings.reduceColors&&settings.palettePreset==='auto',
+  maxColors:!!settings.reduceColors&&settings.palettePreset==='auto'&&!settings.adaptive,
+  dither:!!settings.reduceColors,
+  autoGrid:recover,
+  cellWidth:recover&&!autoGrid,
+  cellHeight:recover&&!autoGrid,
+  blockPicker:!recover&&!pixeloe,
+  colorPicker:recover||(!recover&&!pixeloe&&!!settings.blockPicker),
+  outlineStrength:!recover&&!pixeloe&&!settings.blockPicker,
+  removeBackground:true,
+  removeNoise:true,
+  preserveDimensions:true
  };
 }
 
 export function syncRepairControls(form){
- const reasons=repairControlReasons(repairSettings(form)),active=(form.elements.processing?.value??'repair')==='repair',hints=form.querySelector('#repair-unlock-hints');hints.replaceChildren();
- for(const key of Object.keys(REPAIR_DEFAULTS)){
-  const control=form.elements['repair.'+key],reason=reasons[key]||'',label=control.closest('label');
-  control.disabled=!active||!!reason;label.title=reason;control.title=reason;
-  if(active&&reason){const item=document.createElement('li'),caption=[...label.childNodes].filter(node=>node!==control).map(node=>node.textContent).join('').trim();item.textContent=caption+'：'+reason;hints.append(item);}
+ const vis=repairControlVisibility(repairSettings(form)),active=(form.elements.processing?.value??'repair')==='repair';
+ for(const control of form.querySelectorAll('#repair-advanced [name^="repair."]')){
+  const key=control.name.slice(7),visible=vis[key]!==false,label=control.closest('label');
+  control.disabled=!active||!visible;
+  if(label)label.hidden=!visible;
+ }
+ for(const row of form.querySelectorAll('#repair-advanced .repair-option-row')){
+  row.hidden=[...row.querySelectorAll('label')].every(label=>label.hidden);
+ }
+ for(const group of form.querySelectorAll('#repair-advanced .repair-group')){
+  group.hidden=[...group.querySelectorAll('label')].every(label=>label.hidden);
  }
 }
 
+const REPAIR_FIELD_KEYS=['mode','findMethod','gridSource','convertAlgorithm','lineGuide','targetWidth','targetHeight','palettePreset','maxColors','dither','reduceColors','adaptive','colorPicker','outlineStrength','cellWidth','cellHeight','autoGrid','blockPicker','removeBackground','removeNoise','preserveDimensions'];
+
 export function repairSettings(form){
- return Object.fromEntries(Object.entries(REPAIR_DEFAULTS).map(([key,value])=>{const el=form.elements['repair.'+key];return[key,typeof value==='boolean'?el.checked:typeof value==='number'?+el.value:el.value];}));
+ const settings={...REPAIR_DEFAULTS};
+ for(const key of REPAIR_FIELD_KEYS){
+  const el=form.elements['repair.'+key];
+  if(!el)continue;
+  settings[key]=typeof REPAIR_DEFAULTS[key]==='boolean'?el.checked:typeof REPAIR_DEFAULTS[key]==='number'?+el.value:el.value;
+ }
+ settings.manual=!settings.autoGrid;
+ settings.algorithm=settings.findMethod==='uniform-grid'?settings.gridSource:settings.findMethod;
+ settings.paletteColors=settings.reduceColors&&settings.palettePreset!=='auto'?paletteById(settings.palettePreset)?.colors||null:null;
+ settings.autoFallback=settings.mode==='recover-grid'&&settings.autoGrid&&settings.findMethod==='auto';
+ return settings;
 }
 
 function bindRepairSession({form,$,original,previewView,showError,isActive,onBeforeResult,onResult,onReset,onPreviewUpdate,errorStatusText}){
- let loading=false,ready=true,lastRequestedKey='',pendingSettings=null,hasPendingTargetEdit=false;
+ let loading=false,ready=true,lastRequestedKey='',pendingSettings=null,hasPendingTargetEdit=false,originalCanvas=null;
  const targetWidthEl=form.elements['repair.targetWidth'],targetHeightEl=form.elements['repair.targetHeight'];
  let committedTarget={width:'',height:''};
  const syncCommittedTarget=()=>{committedTarget={width:targetWidthEl.value,height:targetHeightEl.value};hasPendingTargetEdit=false;};
@@ -94,13 +140,22 @@ function bindRepairSession({form,$,original,previewView,showError,isActive,onBef
   onResult(result){
    const used=pendingSettings;pendingSettings=null;
    const palette=showPalette(result.palette);
-   if(used?.mode==='recover-grid'&&!used.manual&&used.algorithm!=='custom-size'&&document.activeElement!==targetWidthEl&&document.activeElement!==targetHeightEl&&!hasPendingTargetEdit){
+   if(result.fellBackToConvert){
+    form.elements['repair.mode'].value='convert';
+    syncRepairControls(form);
+    lastRequestedKey=JSON.stringify(repairSettings(form));
+   }else if(used?.mode==='recover-grid'&&used.autoGrid&&used.findMethod!=='custom-size'&&document.activeElement!==targetWidthEl&&document.activeElement!==targetHeightEl&&!hasPendingTargetEdit){
     targetWidthEl.value=String(Math.max(1,Math.min(512,result.width)));
     targetHeightEl.value=String(Math.max(1,Math.min(512,result.height)));
     syncCommittedTarget();
     lastRequestedKey=JSON.stringify(repairSettings(form));
    }
-   ready=true;$('repair-status').textContent=`像素处理完成 · ${result.width} × ${result.height} px`;
+   ready=true;
+   $('repair-status').textContent=result.fellBackToConvert
+    ?`未检测到可靠像素网格，已自动切换为像素化 · ${result.width} × ${result.height} px`
+    :`像素处理完成 · ${result.width} × ${result.height} px`;
+   originalCanvas??=showRaster(document.createElement('canvas'),original);
+   previewView.setCompare(originalCanvas);
    onResult(result,palette);onPreviewUpdate();setSubmitDisabled();
   },
   onError(error){
@@ -127,8 +182,8 @@ function bindRepairSession({form,$,original,previewView,showError,isActive,onBef
   if(!next){showInvalid();return false;}
   targetWidthEl.value=String(next.targetWidth);targetHeightEl.value=String(next.targetHeight);
   syncCommittedTarget();
-  if(form.elements['repair.mode'].value==='recover-grid'&&(form.elements['repair.manual'].checked||form.elements['repair.algorithm'].value!=='custom-size')){
-   form.elements['repair.manual'].checked=false;form.elements['repair.algorithm'].value='custom-size';
+  if(form.elements['repair.mode'].value==='recover-grid'){
+   form.elements['repair.autoGrid'].checked=true;form.elements['repair.findMethod'].value='custom-size';
   }
   request({deduplicate:true});
   return true;
@@ -150,7 +205,7 @@ function bindRepairSession({form,$,original,previewView,showError,isActive,onBef
   request({deduplicate});
   return true;
  };
- const reset=()=>{lastRequestedKey='';pendingSettings=null;hasPendingTargetEdit=false;clearPalette();client.cancel();previewView.clear();ready=true;$('repair-status').textContent='';onReset?.();};
+ const reset=()=>{lastRequestedKey='';pendingSettings=null;hasPendingTargetEdit=false;clearPalette();client.cancel();previewView.setCompare(null);previewView.clear();ready=true;$('repair-status').textContent='';onReset?.();};
  const validateSubmit=()=>{
   if(!isActive())return;
   if(hasPendingTargetEdit){
@@ -231,7 +286,7 @@ export async function rasterImportDocument(file,{modal,$,showError}){
    const handleControl=(event,deduplicate)=>{
     if(event.target.name==='processing'){
      const active=isRepair();$('repair-advanced').hidden=!active;$('repair-advanced').querySelectorAll('input,select').forEach(el=>el.disabled=!active);
-     if(active){if(!repairActive){repairActive=true;repair.initTargetSize();}repair.request({deduplicate});}
+     if(active){if(!repairActive){repairActive=true;repair.initTargetSize();}$('repair-advanced').open=true;repair.request({deduplicate});}
      else if(repairActive){repairActive=false;repair.reset();}
     }else if(!repair?.handleRepairControl(event.target,deduplicate))preview();
    };
