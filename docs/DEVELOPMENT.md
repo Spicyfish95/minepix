@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 2.0.24 发布准备
+
+同步五处应用版本（`2.0.24`）、`README.md`/`README_EN.md` 与 `CHANGELOG.md` 发布说明。发布前先在无头 Chromium 运行 `2.0.23..HEAD` 触及文件的全部可运行浏览器测试套件（并修复 `tests/space-pan.test.js` 因 `onUI('keyup')` 引用 `paletteDrag` 导致的 `ReferenceError`），随后执行五处版本字段同步、固定更新公钥/频道/`requireSignedVersion` 与 `src/assets/project-icon.ico` 未变更、`CHANGELOG.md` 的 `## 2.0.24` 章节提取、全仓库 LF / 链接 / 导入完整性检查及 Rust 后端库测试（`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`）。
+
+本地校验结果：无头 Chromium 执行 16 个受影响测试文件共 **161/161 项通过**（`tests/large-palette.test.js` 因依赖本地 `project-tool` 子进程需由原生 Node CLI 执行）；Rust 后端库测试 **118/118 项通过**；版本字段、公钥、更新频道、发布说明提取及仓库完整性检查通过，零 CRLF 且 `git diff --check` 无异常。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，故未在本地运行 Node CLI 测试与前端构建，全量测试与签名构建由 GitHub Actions `minepix-v2.0.24` 标签工作流执行，发布后按公开 `deb` 的 SHA-256 同步 Arch 打包配方。
+
 ## 修复选区内容方向键无法移出画布
 
 ### 定向验证范围
