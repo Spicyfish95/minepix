@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 2.0.21 发布准备
+
+同步五处应用版本（`2.0.21`）、`README.md`/`README_EN.md` 与 `CHANGELOG.md` 发布说明。定向验证五处版本字段同步、固定更新公钥/频道/签名版本与 `src/assets/project-icon.ico` 未变更、`CHANGELOG.md` 的 `## 2.0.21` 章节提取、全仓库 LF / 链接 / 导入完整性检查及 Rust 后端库测试（`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`）；标签工作流负责双平台（Windows x64 / Linux x64）前后端全量回归、前端构建、签名打包与公开更新频道发布验证，发布后按公开 `deb` 校验值同步仓库中的 Arch 打包配方。
+
+本地校验结果：版本与公钥一致性、更新说明提取及仓库完整性检查通过（456 个文件、82 处链接、843 条导入、零 CRLF 及 `git diff --check` 无异常）；Rust 后端库测试 118 项全部通过。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，故未在本地运行 Node CLI 测试与前端构建，相关回归与打包由 GitHub Actions `minepix-v2.0.21` 标签工作流执行。
+
 ## 更换软件应用图标
 
 以新版 `src/assets/app-icon.png`（256×256 RGBA）重新生成应用主图标 `src/assets/app-icon.ico`（包含 16 / 24 / 32 / 48 / 64 / 128 / 256 七档 PNG 编码图标）与顶栏标识 `src/assets/brand-mark.svg`，用于窗口、NSIS 安装程序、系统通知、欢迎页、关于页与顶栏品牌标识；`.pix` 文档关联图标 `src/assets/project-icon.ico` 保持不变。
