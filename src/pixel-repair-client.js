@@ -8,7 +8,10 @@ export function createRepairClient({onState,onResult,onError,onStatus=()=>{},cre
    timer=setTimeout(async()=>{
     try{
      onStatus('initializing');
-     const wasm=await(wasmPromise??=loadWasm().catch(error=>{wasmPromise=null;throw error;}));if(disposed||current!==revision)return;
+     const pending=wasmPromise??=loadWasm();
+     let wasm;
+     try{wasm=await pending;}catch(error){if(wasmPromise===pending)wasmPromise=null;throw error;}
+     if(disposed||current!==revision)return;
      worker=createWorker();worker.onmessage=({data})=>{
       if(disposed||current!==revision)return;
       if(data?.status){onStatus(data.status);return;}
