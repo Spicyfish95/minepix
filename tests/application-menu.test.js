@@ -39,4 +39,6 @@ test('正式菜单不包含开发工具且开发环境显式启用',()=>{
  assert.equal(edit({development:false}).some(item=>item.label==='开发工具'),false);
  assert.equal(edit({development:true}).at(-1).role,'toggleDevTools');
  assert.notEqual(edit().at(-1).type,'separator');
+ const effects=edit().find(item=>item.label==='图像效果').submenu;
+ assert.deepEqual(effects.map(item=>[item.id,item.label]),[['image-outline','描边…'],['image-pixel-repair','像素处理…']]);
 });

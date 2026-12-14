@@ -1,5 +1,18 @@
 # 开发与验证
 
+## 标签栏长文件名、像素处理比例联动与卡死修复、当前图层像素处理
+
+定向验证以下 4 项修复与功能：
+
+1. 文件名过长时文件标签栏（`#document-tabs`、溢出下拉菜单）及文档状态栏（`#doc-name`）左对齐省略截断且保留未保存标记 `●` 与悬停完整提示。
+2. 导入图片像素处理按原图宽高比初始化目标尺寸，仅在失焦（`blur`）或按 `Enter` 时按原图比例双向联动另一维并触发重算（恢复像素网格模式下修改目标宽高自动切换至自定义尺寸），输入中不中途打断编辑。
+3. 像素处理 Worker/客户端与弹窗完善异常归一化、WASM 失败重试、参数无效/取消时及时清理加载遮罩、实时阶段状态文案同步，以及 `input`/`change` 防抖去重触发，不再出现无响应卡死与无反馈问题。
+4. 编辑菜单“图像效果 → 像素处理…”复用像素处理预览与 Worker 流程对当前图层当前帧画面进行处理，支持缩放铺满原画布、居中放置到当前图层、调整画布为处理后尺寸 3 种输出放置方式及限色同步色板，支持单步撤销/重做与空白图层提示。
+
+计划验证范围：更新 [pixel-repair.test.js](../tests/pixel-repair.test.js)、[application-menu.test.js](../tests/application-menu.test.js)、[menu-availability.test.js](../tests/menu-availability.test.js)，并在无头 Chromium + CDP 中运行对应单元测试、`runDocumentOverflowSmoke`、`pixelRepairSmoke` 关键流程、4 项专项实测及 LF/仓库完整性校验。
+
+验证结果：在无头 Chromium 中通过全部 48 项单元测试、DOM 布局与交互实测（包含：`defaultRepairTargetSize`/`proportionalTargetSize`/`createRepairClient` 失败恢复/`applyLayerPixelRepair` 3 种放置模式及索引色板同步、`applicationMenu`/`menuAvailability`；超长文件名左对齐省略截断且保留未保存圆点、`#doc-name` 省略及 `runDocumentOverflowSmoke` 全部通过；`160 × 80` PNG 像素处理初始化 `64 × 32`、输入中不打断、`blur` 联动至 `100 × 50` 与 `80 × 40` 并自动切换至自定义尺寸、加载中参数无效立即退出遮罩且给出错误提示、修正后正常恢复、英文界面无中文残留；当前图层空白保护、已绘 `64 × 32` 图层自动识别、居中放置、调整画布为处理后尺寸、同步色板及撤销/重做、`checkFormLayout` 表单布局校验全部通过），并同步修复标签栏 `ResizeObserver` 同步修改 DOM 导致的 `ResizeObserver loop completed with undelivered notifications.` 报错。静态检查覆盖 `image-import-size` 与 `import-preview` 断言，全部修改文件的 LF 与仓库完整性检查及 `git diff --check` 通过。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，故未直接运行 Node CLI 测试与前端构建；Rust 后端未改动，未运行 Cargo。
+
 ## 2.0.20 发布准备
 
 同步应用版本（`2.0.20`）和发布说明，并补齐 VM 切片测试上下文。定向验证五处版本字段同步、`CHANGELOG.md` 的 `## 2.0.20` 章节提取、全仓库 LF / 链接 / 导入完整性检查及 Rust 后端库测试（`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`）；标签工作流负责双平台（Windows x64 / Linux x64）前后端全量回归、前端构建、签名打包与公开更新频道发布验证，发布后按公开 `deb` 校验值同步仓库中的 Arch 打包配方。

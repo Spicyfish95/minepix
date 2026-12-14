@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canRepairImage,imageMime,repairPixels,repairPalette} from '../src/pixel-repair.js';
+import {canRepairImage,imageMime,repairPixels,repairPalette,defaultRepairTargetSize,proportionalTargetSize,applyLayerPixelRepair} from '../src/pixel-repair.js';
 import {createRepairClient} from '../src/pixel-repair-client.js';
+import {createDocument} from '../src/model.js';
+import {convertColorMode,validateColorMode} from '../src/color-modes.js';
 
 const image=()=>({width:4,height:4,data:new Uint8ClampedArray([
  255,0,0,255,255,0,0,255,0,255,0,255,0,255,0,255,
@@ -85,4 +87,43 @@ test('默认600ms尾沿防抖只处理最后参数，阶段消息不结束任务
  t.mock.timers.tick(1);await Promise.resolve();assert.equal(workers.length,1);assert.equal(workers[0].value.settings.maxColors,8);
  const stale=workers[0].onmessage;stale({data:{status:'processing'}});assert.equal(statuses.at(-1),'processing');assert.ok(!workers[0].stopped);assert.deepEqual(results,[]);
  client.cancel();const before=statuses.length;stale({data:{status:'processing'}});assert.equal(statuses.length,before);assert.ok(workers[0].stopped);client.dispose();
+});
+
+test('目标尺寸初始化及比例联动在限幅内保持原图长宽比',()=>{
+ assert.deepEqual(defaultRepairTargetSize(160,80),{targetWidth:64,targetHeight:32});
+ assert.deepEqual(defaultRepairTargetSize(32,16),{targetWidth:32,targetHeight:16});
+ assert.deepEqual(proportionalTargetSize('width',100,160,80),{targetWidth:100,targetHeight:50});
+ assert.deepEqual(proportionalTargetSize('height',50,160,80),{targetWidth:100,targetHeight:50});
+ assert.deepEqual(proportionalTargetSize('width',600,160,80),{targetWidth:512,targetHeight:256});
+ assert.equal(proportionalTargetSize('width',0,160,80),null);
+});
+
+test('WASM 失败后可重试恢复，Worker 空异常与传输异常均正常回调错误',async()=>{
+ const states=[],errors=[],results=[];let failWasm=true;
+ const client=createRepairClient({
+  delay:0,
+  loadWasm:async()=>{if(failWasm){failWasm=false;throw new Error('首次加载失败');}return new Uint8Array();},
+  createWorker(){const w={postMessage(){queueMicrotask(()=>w.onmessage({data:{error:''}}));},terminate(){}};this.worker=w;return w;},
+  onState:s=>states.push(s),onResult:r=>results.push(r),onError:e=>errors.push(e.message)
+ });
+ client.request(image(),{});await new Promise(r=>setTimeout(r,20));
+ client.request(image(),{});await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(errors,['首次加载失败','像素处理失败']);assert.equal(states.at(-1),false);assert.deepEqual(results,[]);
+ client.dispose();
+});
+
+test('当前图层像素处理支持三种输出放置方式及索引色板同步',()=>{
+ const processed={width:2,height:2,data:new Uint8ClampedArray([255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255]),palette:['#00000000','#ff0000','#00ff00','#0000ff','#ffff00']};
+ const docFit=createDocument(4,4,'fit');
+ applyLayerPixelRepair(docFit,{frame:0,layer:0,result:processed,placement:'fit-canvas'});
+ assert.equal(docFit.width,4);assert.equal(docFit.frames[0].cels[0][0],0xff0000ff);assert.equal(docFit.frames[0].cels[0][3],0x00ff00ff);
+
+ const docCenter=createDocument(4,4,'center');
+ applyLayerPixelRepair(docCenter,{frame:0,layer:0,result:processed,placement:'center'});
+ assert.equal(docCenter.frames[0].cels[0][0],0);assert.equal(docCenter.frames[0].cels[0][5],0xff0000ff);assert.equal(docCenter.frames[0].cels[0][10],0xffff00ff);
+
+ const docResize=createDocument(4,4,'resize');convertColorMode(docResize,'indexed',{palette:'current'});
+ applyLayerPixelRepair(docResize,{frame:0,layer:0,result:processed,placement:'resize-canvas',applyPalette:true});
+ assert.deepEqual([docResize.width,docResize.height],[2,2]);assert.deepEqual(docResize.palette,processed.palette);
+ validateColorMode(docResize);
 });

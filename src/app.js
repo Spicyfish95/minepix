@@ -22,8 +22,8 @@ import {editSelectionDialog} from './selection-edit-dialog.js';
 import {createStabilizer} from './stabilizer.js';
 import {symmetryPoints} from './symmetry.js';
 import {exportNormalMap,normalMapPng} from './normal-map-export.js';
-import {rasterImportDocument} from './image-import.js';
-import {imageMime} from './pixel-repair.js';
+import {rasterImportDocument,layerPixelRepairDialog} from './image-import.js';
+import {imageMime,applyLayerPixelRepair} from './pixel-repair.js';
 import {installErrorDialog} from './error-dialog.js';
 import {inputGuide} from './input-guide.js';
 import {initI18n,persistLocale,applyLocale,locale,t,LOCALE_KEY} from './i18n.js';
@@ -1937,6 +1937,18 @@ viewport.addEventListener('pointerenter',e=>{rememberPointer(e);drawOverlay();})
 viewport.addEventListener('wheel',e=>{e.preventDefault();if(gesture||shapeSession||busy||transformSession?.drag||$('modal').open&&!transformSession&&!onionSession)return;rememberPointer(e);const intent=wheelIntent(e,inputPreferences);if(!intent.delta)return;const r=viewport.getBoundingClientRect();if(intent.action==='zoom')scale(intent.delta<0?inputPreferences.zoomStep:1/inputPreferences.zoomStep,{x:e.clientX-r.left,y:e.clientY-r.top});else if(intent.action==='pan'){pan[intent.horizontal?'x':'y']-=intent.delta*inputPreferences.panSpeed;place();drawOverlay();}else if(!$('modal').open&&intent.action==='frames')dispatch(intent.delta<0?'previous':'next');else if(!$('modal').open&&intent.action==='brush')setBrush(brush+(intent.delta<0?1:-1));syncInteraction();},{passive:false});
 
 function adjustImageDialog(type){const original=doc;return imageAdjustmentDialog(type,{source:snapshotDocument(doc),foreground:color,frame:fi,layer:li,selection,modal,$,preview:next=>{doc=next;render();},restore:()=>{doc=original;render();},commit:next=>mutate(()=>{doc=next;},type==='outline'?'已应用图像描边':'已应用图像颜色调整',{colorsReady:true})});}
+async function pixelRepairLayerDialog(){
+ if(!editable())return;
+ if(floatingSession)commitFloatingSession({silent:true});
+ const applied=await layerPixelRepairDialog({doc,pixels:pixels(),modal,$,showError,message});
+ if(!applied)return;
+ const resized=applied.placement==='resize-canvas'&&(applied.result.width!==doc.width||applied.result.height!==doc.height);
+ mutate(()=>{
+  applyLayerPixelRepair(doc,{frame:fi,layer:li,...applied});
+  if(resized){selection=null;previousSelection=null;normalize();}
+ },'已对当前图层应用像素处理',{colorsReady:true});
+ if(resized)fit();
+}
 function selectionEditDialog(kind){return editSelectionDialog(kind,{doc,pixels:pixels(),foreground:color,modal,$,getSelection:()=>selection,setSelection:value=>{selection=value;drawOverlay();},rememberSelection:value=>{previousSelection=value;}});}
 function modal(title,html,setup=null,validate=null,options={}){
   if($('modal').open)return Promise.resolve(null);if(!options.modeless&&floatingSession)commitFloatingSession({silent:true});$('modal-submit').disabled=false;window.focus();resetModifiers();stop();$('modal-title').textContent=title;$('modal-content').innerHTML=html+'<p class="error" id="modal-error" role="alert"></p>';const form=$('modal-form');setup?.(form);normalizeInlineControls($('modal-content'));uiAll('#modal-content input[type=checkbox]').forEach(input=>input.setAttribute('role','switch'));
@@ -1956,17 +1968,25 @@ async function confirmDiscard(closing=false){
   return await saveProject()&&documentId===target&&!dirty&&!gesture&&!shapeSession;
 }
 function captureDocumentState(){return{documentId,doc,fi,li,selection,previousSelection,zoom,pan:{...pan},dirty,saved,boardRevision,savedBoardRevision,filePath,imageVersion,pngRequiresCopy,historyState:history.capture(),paletteUI:capturePaletteUI(),frameSelection:new Set(frameSelection),frameAnchor,celRange,celAnchor:{...celAnchor},view:{viewport:{w:viewport.clientWidth,h:viewport.clientHeight},grid:$('grid').checked,onion:$('onion').checked,range:$('play-range').value,direction:$('play-direction').value,once:$('play-once').checked,timeline:$('timeline-mode').value}};}
-let documentOverflowObserver,lastDocumentTabActive;
+let documentOverflowObserver,documentOverflowFrame=0,lastDocumentTabActive;
 function renderDocumentTabs(){
  documentTabs.save(captureDocumentState());renderWelcome();const host=$('document-tabs');let overflow=host.querySelector('.document-overflow'),menu=host.querySelector('.document-overflow-menu');
  if(!overflow){overflow=document.createElement('button');overflow.type='button';overflow.className='document-overflow';overflow.title='更多文档标签';overflow.setAttribute('aria-label',overflow.title);overflow.innerHTML=iconMarkup('chevron');menu=document.createElement('div');menu.className='document-overflow-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.addEventListener('dragover',handleDocumentDragOver);menu.addEventListener('drop',handleDocumentDrop);overflow.onclick=()=>menu.matches(':popover-open')?menu.hidePopover():menu.showPopover();menu.addEventListener('beforetoggle',event=>{if(event.newState==='open'){const r=overflow.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-menu.offsetHeight-8))+'px';}});}
+ const setTabLabel=(button,name,isDirty)=>{
+  const label=document.createElement('span');label.className='document-tab-label';label.textContent=name;
+  const nodes=[label];
+  if(isDirty){const dot=document.createElement('span');dot.className='document-tab-dirty';dot.setAttribute('aria-hidden','true');dot.textContent=' ●';nodes.push(dot);}
+  button.replaceChildren(...nodes);
+ };
  const existing=new Map([...host.querySelectorAll('.document-tab')].map(tab=>[tab.dataset.documentId,tab])),tabs=documentTabs.items.map(item=>{
   let tab=existing.get(item.id);if(!tab){tab=document.createElement('div');tab.dataset.documentId=item.id;const button=document.createElement('button'),close=document.createElement('button');button.setAttribute('role','tab');button.draggable=true;button.ondragstart=event=>startDocumentDrag(event,tab.dataset.documentId);button.ondragend=event=>finishDocumentDrag(event,tab.dataset.documentId);button.onclick=()=>switchDocument(tab.dataset.documentId);setButtonIcon(close,'tab-close');close.setAttribute('aria-label','关闭文档');close.title='关闭文档';close.onclick=()=>void closeDocumentTab(tab.dataset.documentId);tab.append(button,close);}
-  const button=tab.querySelector('[role=tab]');tab.className='document-tab'+(item.id===documentId?' active':'');button.textContent=item.state.doc.name+(item.state.dirty?' ●':'');button.title=item.state.filePath||'未保存';button.setAttribute('aria-selected',String(item.id===documentId));return tab;
+  const button=tab.querySelector('[role=tab]');tab.className='document-tab'+(item.id===documentId?' active':'');tab.dataset.docName=item.state.doc.name;tab.dataset.dirty=item.state.dirty?'1':'';setTabLabel(button,item.state.doc.name,item.state.dirty);button.title=item.state.filePath||item.state.doc.name||'未保存';button.setAttribute('aria-selected',String(item.id===documentId));return tab;
  });
  const structureChanged=host.querySelectorAll('.document-tab').length!==tabs.length||tabs.some((tab,index)=>host.children[index]!==tab),activeWasHidden=existing.get(documentId)?.hidden??false;if(structureChanged){host.replaceChildren(...tabs,overflow,menu);overflow.hidden=true;menu.replaceChildren();}
- const fit=()=>{for(const tab of tabs)tab.hidden=false;overflow.hidden=false;const available=host.clientWidth;let used=0;for(const tab of tabs)used+=tab.offsetWidth;if(used<=available){overflow.hidden=true;return;}const reserve=overflow.offsetWidth;let remaining=available-reserve,visible=new Set();for(const tab of tabs){if(remaining>=tab.offsetWidth){visible.add(tab);remaining-=tab.offsetWidth;}}const active=tabs.find(tab=>tab.dataset.documentId===documentId);if(active&&!visible.has(active)){const width=active.offsetWidth;while(remaining<width&&visible.size){const last=[...visible].at(-1);visible.delete(last);remaining+=last.offsetWidth;}if(remaining>=width)visible.add(active);}for(const tab of tabs)tab.hidden=!visible.has(tab);const hidden=tabs.filter(tab=>tab.hidden);overflow.hidden=!hidden.length;menu.replaceChildren(...hidden.map(tab=>{const item=document.createElement('button');item.type='button';item.dataset.documentId=tab.dataset.documentId;item.draggable=true;item.setAttribute('role','menuitem');item.textContent=tab.querySelector('[role=tab]').textContent;item.ondragstart=event=>startDocumentDrag(event,item.dataset.documentId);item.ondragend=event=>finishDocumentDrag(event,item.dataset.documentId);item.onclick=()=>{menu.hidePopover();switchDocument(item.dataset.documentId);};return item;}));};
- const needsFit=structureChanged||documentId!==lastDocumentTabActive&&activeWasHidden||!lastDocumentTabActive;lastDocumentTabActive=documentId;if(needsFit)requestAnimationFrame(fit);else menu.replaceChildren(...tabs.filter(tab=>tab.hidden).map(tab=>{const item=document.createElement('button');item.type='button';item.setAttribute('role','menuitem');item.textContent=tab.querySelector('[role=tab]').textContent;item.onclick=()=>{menu.hidePopover();switchDocument(tab.dataset.documentId);};return item;}));documentOverflowObserver?.disconnect();documentOverflowObserver=new ResizeObserver(fit);documentOverflowObserver.observe(host);
+ const createMenuItem=tab=>{const item=document.createElement('button');item.type='button';item.dataset.documentId=tab.dataset.documentId;item.draggable=true;item.setAttribute('role','menuitem');setTabLabel(item,tab.dataset.docName||'',!!tab.dataset.dirty);item.title=tab.querySelector('[role=tab]').title;item.ondragstart=event=>startDocumentDrag(event,item.dataset.documentId);item.ondragend=event=>finishDocumentDrag(event,item.dataset.documentId);item.onclick=()=>{menu.hidePopover();switchDocument(item.dataset.documentId);};return item;};
+ const fit=()=>{for(const tab of tabs)tab.hidden=false;overflow.hidden=false;const available=host.clientWidth;let used=0;for(const tab of tabs)used+=tab.offsetWidth;if(used<=available){overflow.hidden=true;return;}const reserve=overflow.offsetWidth;let remaining=available-reserve,visible=new Set();for(const tab of tabs){if(remaining>=tab.offsetWidth){visible.add(tab);remaining-=tab.offsetWidth;}}const active=tabs.find(tab=>tab.dataset.documentId===documentId);if(active&&!visible.has(active)){const width=active.offsetWidth;while(remaining<width&&visible.size){const last=[...visible].at(-1);visible.delete(last);remaining+=last.offsetWidth;}if(remaining>=width)visible.add(active);}for(const tab of tabs)tab.hidden=!visible.has(tab);const hidden=tabs.filter(tab=>tab.hidden);overflow.hidden=!hidden.length;menu.replaceChildren(...hidden.map(createMenuItem));};
+ const scheduleFit=()=>{cancelAnimationFrame(documentOverflowFrame);documentOverflowFrame=requestAnimationFrame(fit);};
+ const needsFit=structureChanged||documentId!==lastDocumentTabActive&&activeWasHidden||!lastDocumentTabActive;lastDocumentTabActive=documentId;cancelAnimationFrame(documentOverflowFrame);if(needsFit)scheduleFit();else menu.replaceChildren(...tabs.filter(tab=>tab.hidden).map(createMenuItem));documentOverflowObserver?.disconnect();documentOverflowObserver=new ResizeObserver(scheduleFit);documentOverflowObserver.observe(host);
 }
 let welcomeEntries=[],welcomeRecentKey='',welcomeRecentLoading=false,welcomeThumbs=new Map();
 function thumbCanvas(thumb){
@@ -3078,7 +3098,7 @@ const actions={
   shortcuts:keymapDialog,
   'cel-properties':celPropertiesDialog,
   'slice-properties':()=>sliceDialog(),'delete-active-slice':()=>{if(activeSliceId)mutateMetadata(()=>{doc.slices=doc.slices.filter(s=>s.id!==activeSliceId);activeSliceId=null;},'切片已删除');},'clear-slices':()=>{if(!doc.slices.length)return;mutateMetadata(()=>{doc.slices=[];activeSliceId=null;},'已清除所有切片');},
-  'image-outline':()=>adjustImageDialog('outline'),
+  'image-outline':()=>adjustImageDialog('outline'),'image-pixel-repair':pixelRepairLayerDialog,
   'image-hsv':()=>adjustImageDialog('hsv'),'image-brightness':()=>adjustImageDialog('brightness'),'image-invert':()=>adjustImageDialog('invert'),
   'select-color-range':()=>selectionEditDialog('color-range'),'expand-selection':()=>selectionEditDialog('expand'),'contract-selection':()=>selectionEditDialog('contract'),'border-selection':()=>selectionEditDialog('border'),
   'select-all':()=>{if(floatingSession)commitFloatingSession({silent:true});selection={x:0,y:0,w:doc.width,h:doc.height};drawOverlay();},

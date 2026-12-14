@@ -8,5 +8,5 @@ self.onmessage=async({data:{image,settings,wasm}})=>{
   self.postMessage({status:'processing'});
   const result=repairPixels(image,settings);
   self.postMessage({result},[result.data.buffer]);
- }catch(error){self.postMessage({error:error.message});}
+ }catch(error){self.postMessage({error:error?.message||String(error||'像素处理失败')});}
 };

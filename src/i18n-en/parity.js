@@ -39,6 +39,7 @@ export default {
  '图像描边':'Image outline',
  '图像效果':'Image effects',
  '描边…':'Outline…',
+ '像素处理…':'Pixel processing…',
  '描边颜色':'Outline color',
  '描边透明度':'Outline alpha',
  '描边宽度':'Outline width',

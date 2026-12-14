@@ -51,3 +51,10 @@ test('图集栏目只在当前项目含图集图层时可用',()=>{
   for(const id of ['panel-tileset','panel-terrain-preview'])assert.equal(result[id],value.hasDocument&&value.hasTileset);
  }
 });
+
+test('图像效果下的像素处理在有可编辑像素上下文时可用',()=>{
+ assert.equal(menuAvailability(state)['image-pixel-repair'],false);
+ assert.equal(menuAvailability({...state,hasDocument:true})['image-pixel-repair'],true);
+ assert.equal(menuAvailability({...state,hasDocument:true,canEdit:false})['image-pixel-repair'],false);
+ assert.equal(menuAvailability({...state,hasDocument:true,canEditPixels:false})['image-pixel-repair'],false);
+});

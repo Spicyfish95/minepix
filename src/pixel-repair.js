@@ -1,6 +1,62 @@
 import {detectWithAlgorithm,pixelateImage,manualPixelGrid} from '../node_modules/@xprite/pixelate/dist/index.js';
 
 import {extractPalette,rgba} from './colors.js';
+import {rgbaPixels} from './formats/animation.js';
+import {blitRaster,resizeRaster} from './raster-pixels.js';
+import {spriteSize} from './canvas-commands.js';
+import {celProperty,setCelProperty} from './cel-properties.js';
+import {finalizeBackground} from './layer-types.js';
+import {applyIndexedPalette,canonicalizeColors,modeOf} from './color-modes.js';
+import {materializeDocumentPixels} from './pixel-storage.js';
+
+export const MAX_REPAIR_TARGET_SIZE=512;
+
+export function defaultRepairTargetSize(width,height,maxDefault=64){
+ const scale=Math.min(1,maxDefault/Math.max(width,height));
+ return{targetWidth:Math.max(1,Math.min(MAX_REPAIR_TARGET_SIZE,Math.round(width*scale))),targetHeight:Math.max(1,Math.min(MAX_REPAIR_TARGET_SIZE,Math.round(height*scale)))};
+}
+
+export function proportionalTargetSize(axis,value,sourceWidth,sourceHeight,maxSize=MAX_REPAIR_TARGET_SIZE){
+ const raw=Number(value);
+ if(!Number.isFinite(raw))return null;
+ const typed=Math.round(raw);
+ if(typed<1)return null;
+ const w=axis==='width'?typed:(typed*sourceWidth)/sourceHeight;
+ const h=axis==='width'?(typed*sourceHeight)/sourceWidth:typed;
+ const scale=Math.min(1,maxSize/Math.max(w,h));
+ return{targetWidth:Math.max(1,Math.min(maxSize,Math.round(w*scale))),targetHeight:Math.max(1,Math.min(maxSize,Math.round(h*scale)))};
+}
+
+export function applyLayerPixelRepair(doc,{frame,layer,result,placement='fit-canvas',applyPalette=false}){
+ materializeDocumentPixels(doc);
+ if(placement==='resize-canvas'&&(result.width!==doc.width||result.height!==doc.height)){
+  spriteSize(doc,result.width,result.height,'nearest');
+ }
+ let targetData;
+ if(result.width===doc.width&&result.height===doc.height){
+  targetData=result.data;
+ }else if(placement==='fit-canvas'){
+  targetData=resizeRaster(result,doc.width,doc.height).data;
+ }else{
+  const buffer=new Uint8ClampedArray(doc.width*doc.height*4);
+  const ox=Math.floor((doc.width-result.width)/2),oy=Math.floor((doc.height-result.height)/2);
+  const sx=Math.max(0,-ox),sy=Math.max(0,-oy),dx=Math.max(0,ox),dy=Math.max(0,oy);
+  const w=Math.min(result.width-sx,doc.width-dx),h=Math.min(result.height-sy,doc.height-dy);
+  if(w>0&&h>0)blitRaster({width:doc.width,height:doc.height,data:buffer},result,{x:sx,y:sy,w,h},{x:dx,y:dy,w,h});
+  targetData=buffer;
+ }
+ const p=celProperty(doc,frame,layer);
+ if(p.x||p.y||p.width!==doc.width||p.height!==doc.height){
+  setCelProperty(doc,frame,layer,{x:0,y:0,width:doc.width,height:doc.height});
+ }
+ delete doc.frames[frame].links?.[doc.layers[layer].id];
+ doc.frames[frame].cels[layer]=rgbaPixels(targetData);
+ if(doc.frames[frame].indices)doc.frames[frame].indices[layer]=null;
+ finalizeBackground(doc);
+ if(applyPalette&&result.palette?.length)applyIndexedPalette(doc,result.palette);
+ canonicalizeColors(doc);
+ return doc;
+}
 
 export function repairPalette(data){
  const colors=extractPalette(data).map(color=>{

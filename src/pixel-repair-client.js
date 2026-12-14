@@ -8,15 +8,18 @@ export function createRepairClient({onState,onResult,onError,onStatus=()=>{},cre
    timer=setTimeout(async()=>{
     try{
      onStatus('initializing');
-     const wasm=await(wasmPromise??=loadWasm());if(disposed||current!==revision)return;
+     const wasm=await(wasmPromise??=loadWasm().catch(error=>{wasmPromise=null;throw error;}));if(disposed||current!==revision)return;
      worker=createWorker();worker.onmessage=({data})=>{
       if(disposed||current!==revision)return;
-      if(data.status){onStatus(data.status);return;}
-      stop();onState(false);if(data.error)onError(new Error(data.error));else onResult(data.result);
+      if(data?.status){onStatus(data.status);return;}
+      stop();onState(false);
+      if(data&&'error' in data){onError(new Error(data.error||'像素处理失败'));return;}
+      try{onResult(data.result);}catch(error){onError(error instanceof Error?error:new Error(String(error||'像素处理失败')));}
      };
+     worker.onmessageerror=()=>{if(disposed||current!==revision)return;stop();onState(false);onError(new Error('像素处理结果传输失败'));};
      worker.onerror=event=>{if(disposed||current!==revision)return;event.preventDefault();stop();onState(false);onError(new Error(event.message||'像素处理 Worker 加载失败'));};
      worker.postMessage({image,settings,wasm});
-    }catch(error){if(disposed||current!==revision)return;stop();onState(false);onError(error);}
+    }catch(error){if(disposed||current!==revision)return;stop();onState(false);onError(error instanceof Error?error:new Error(String(error||'像素处理失败')));}
    },delay);
   },
   cancel(){++revision;stop();onState(false);},

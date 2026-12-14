@@ -27,7 +27,7 @@ export function createImportPreview(host){
   for(const r of rects)ctx.strokeRect(r.x,r.y,r.w,r.h);
   zoomLabel.textContent=Math.round(view.scale*100)+'%';
  };
- const setStatus=stage=>{host.querySelector('#import-preview-stage').textContent=PROCESSING_MESSAGES[stage];};
+ const setStatus=stage=>{host.querySelector('#import-preview-stage').textContent=PROCESSING_MESSAGES[stage]||stage||'';};
  const fit=()=>{needsFit=true;draw();};
  setButtonIcon(fitButton,'fit');fitButton.onclick=fit;
  canvas.addEventListener('wheel',event=>{event.preventDefault();event.stopPropagation();if(!source||!view)return;const bounds=canvas.getBoundingClientRect();view=zoomPreview(view,Math.exp(-event.deltaY*.002),{x:event.clientX-bounds.left,y:event.clientY-bounds.top});draw();},{passive:false});
