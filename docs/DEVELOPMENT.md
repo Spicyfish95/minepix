@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 更换软件应用图标
+
+以新版 `src/assets/app-icon.png`（256×256 RGBA）重新生成应用主图标 `src/assets/app-icon.ico`（包含 16 / 24 / 32 / 48 / 64 / 128 / 256 七档 PNG 编码图标）与顶栏标识 `src/assets/brand-mark.svg`，用于窗口、NSIS 安装程序、系统通知、欢迎页、关于页与顶栏品牌标识；`.pix` 文档关联图标 `src/assets/project-icon.ico` 保持不变。
+
+验证结果：Python 校验 `src/assets/app-icon.ico` 文件头（7 档 32-bit PNG 尺寸与透明像素）与 `tests/installer-language.test.js` 图标断言、`src/assets/brand-mark.svg` XML 解析及 911 字节体积、`git diff src/assets/project-icon.ico` 无变更，并视觉核验七档图标透明与边缘清晰度通过。
+
 ## 按 xprite 逻辑重构像素处理选项与操作
 
 定向验证与 xprite.cc 对齐的像素处理参数、动态显隐、预设色板、去除背景、无网格自动回退与原图对比：
