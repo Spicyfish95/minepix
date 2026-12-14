@@ -1,5 +1,20 @@
 # 开发与验证
 
+## 修复选区内容方向键无法移出画布
+
+### 定向验证范围
+- **无头 Chromium 烟雾测试（`runSelectionSmoke`）**：验证选区像素通过方向键与 `Shift + 方向键`（按网格步长）可部分或完全移出画布边界，确认前移回画布内像素无损；验证完全移出或部分移出时按 `Esc` 取消还原，按 `Enter` 确认按画布裁剪并清理空选区。
+- **已知环境限制**：宿主机 `/usr/bin/node` 缺少 `libsimdjson.so.37` 无法直接运行 `node --test`，以无头 Chromium 真实交互测试代替并在本节如实记录结果。
+
+### 变更与验证结果
+- **变更要点**：
+  - `src/app.js`：`nudge()` 在 `floatingSession` 与 `selection` 分支移除画布范围截断，使方向键及 `Shift + 方向键` 与鼠标拖动一致，可将选区内容部分或完全移出画布外并在确认前无损保留（`Alt + 方向键` 的 `nudgeBoundaries()` 仍保持画布内约束）；`commitFloatingSession()` 在提交后清理已变成 `0 × 0` 的空选区。
+  - `src/app.js`：`runSelectionSmoke` 新增方向键与 `Shift + 方向键` 移出画布、移回无损、`Esc` 还原、部分／完全移出后 `Enter` 裁切及空选区清理断言。
+- **定向验证通过（无头 Chromium CDP）**：
+  - 选区方向键移出画布专项验证（`__verifyOffCanvasNudge`，直接调用真实 `nudge()` / `commitFloatingSession()` / `cancelFloatingSession()`）：**8/8 通过**（部分移出、完全移出、移回无损、`Shift + ArrowUp`、`Esc` 还原、部分移出 `Enter` 裁切、完全移出 `Enter` 清空、`Alt + ArrowLeft` 仍约束在画布内）。
+- **未运行 / 未完成项**：
+  - 完整 `window.runEditingSmoke()` 执行到 `runSelectionSmoke` 前序既有的 `Ctrl+T`“取消变换恢复像素与选区且不增加历史”检查时失败（未继续跑到文末新增段落），因此新增断言通过等价专项剧本 `__verifyOffCanvasNudge` 在同一 Chromium 页面完成实测；宿主机 `node --test` CLI 未运行。
+
 ## 修复画笔 Shift 连线撤销起点丢失与同色像素起点点击
 
 ### 定向验证范围

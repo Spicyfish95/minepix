@@ -1969,6 +1969,7 @@ function beginFloatingSession({region,clearSource=false,fromPaste=false}){
 function commitFloatingSession({silent=false}={}){
   if(!floatingSession)return false;
   const session=floatingSession;floatingSession=null;
+  if(selection&&(!selection.w||!selection.h))selection=null;
   const committed=history.push(session.before,doc);
   if(committed)changed();
   render();
@@ -3434,21 +3435,17 @@ function reorderLayer(delta){mutate(()=>{li=moveLayerSibling(doc,li,delta);});}
 function nudge(direction,shift=false){
   if(!editable()||gesture||busy)return;
   const [dx,dy]=gridStepForDirection(gridSettings,direction,shift);
+  if(!dx&&!dy)return;
   if(floatingSession){
-    const r=floatingSession.region,minX=Math.min(0,doc.width-r.w),maxX=Math.max(0,doc.width-r.w),minY=Math.min(0,doc.height-r.h),maxY=Math.max(0,doc.height-r.h);
-    const moveX=Math.max(minX-r.x,Math.min(maxX-r.x,dx)),moveY=Math.max(minY-r.y,Math.min(maxY-r.y,dy));
-    if(!moveX&&!moveY)return;
-    r.x+=moveX;r.y+=moveY;renderFloatingPreview();message(`已移动 ${Math.abs(moveX||moveY)} px（Enter 确认）`);return;
+    floatingSession.region.x+=dx;floatingSession.region.y+=dy;renderFloatingPreview();message(`已移动 ${Math.abs(dx||dy)} px（Enter 确认）`);return;
   }
   if(selection){
-    const moveX=Math.max(-selection.x,Math.min(doc.width-selection.x-selection.w,dx)),moveY=Math.max(-selection.y,Math.min(doc.height-selection.y-selection.h,dy));
-    if(!moveX&&!moveY)return;
+    if(!selection.w||!selection.h)return;
     beginFloatingSession({region:copyRegion(doc,pixels(),selection),clearSource:true,fromPaste:false});
-    floatingSession.region.x+=moveX;floatingSession.region.y+=moveY;renderFloatingPreview();message(`已移动 ${Math.abs(moveX||moveY)} px（Enter 确认）`);return;
+    floatingSession.region.x+=dx;floatingSession.region.y+=dy;renderFloatingPreview();message(`已移动 ${Math.abs(dx||dy)} px（Enter 确认）`);return;
   }
   // With no selection, move the cel within the canvas, allowing edge pixels to crop.
   const region=copyRegion(doc,pixels(),null);
-  if(!dx&&!dy)return;
   mutateCel(()=>{clearRegion(doc,pixels(),null);pasteRegion(doc,pixels(),region,region.x+dx,region.y+dy,null,true);},`已移动 ${Math.abs(dx||dy)} px`);
 }
 function nudgeBoundaries(direction,shift=false){
@@ -3971,6 +3968,22 @@ async function runSelectionSmoke(check){
     $('modal').close('cancel');
     for(let wait=0;wait<100&&transformSession;wait++)await new Promise(r=>setTimeout(r,10));
     check('取消 Ctrl+T 变换恢复像素与选区且不改历史',!transformSession&&!$('modal').open&&selection===selectedBeforeAlt&&JSON.stringify(pixels())===JSON.stringify(pixelsBeforeAlt)&&history.undoStack.length===historyBeforeAlt);
+    pixels().fill(0);pixels()[0]=colorValue('#ff0000');pixels()[1]=colorValue('#00ff00');pixels()[12]=colorValue('#0000ff');pixels()[13]=colorValue('#ffff00');
+    selection={x:0,y:0,w:2,h:2};
+    press('ArrowLeft','ArrowLeft');
+    check('选区内容按方向键可部分移出画布左边界',!!floatingSession&&floatingSession.region.x===-1&&pixels()[0]===colorValue('#00ff00')&&pixels()[12]===colorValue('#ffff00')&&pixels()[1]===0);
+    press('ArrowLeft','ArrowLeft');
+    check('选区内容按方向键可完全移出画布外',!!floatingSession&&floatingSession.region.x===-2&&pixels().every(v=>v===0));
+    press('ArrowRight','ArrowRight');press('ArrowRight','ArrowRight');
+    check('确认前用方向键移回画布内完整保留原像素',floatingSession.region.x===0&&pixels()[0]===colorValue('#ff0000')&&pixels()[1]===colorValue('#00ff00')&&pixels()[12]===colorValue('#0000ff')&&pixels()[13]===colorValue('#ffff00'));
+    press('ArrowUp','ArrowUp',{shiftKey:true});
+    check('Shift+方向键按网格步长移出画布上边界',!!floatingSession&&floatingSession.region.y===-4&&pixels().every(v=>v===0));
+    press('Escape','Escape');
+    check('移出画布后按 Esc 取消并还原原像素与选区',!floatingSession&&pixels()[0]===colorValue('#ff0000')&&pixels()[13]===colorValue('#ffff00')&&selection?.w===2&&selection?.h===2);
+    press('ArrowLeft','ArrowLeft');press('Enter','Enter');
+    check('部分移出后按 Enter 确认裁切并更新选区',!floatingSession&&pixels()[0]===colorValue('#00ff00')&&pixels()[1]===0&&selection?.x===0&&selection?.y===0&&selection?.w===1&&selection?.h===2);
+    press('ArrowLeft','ArrowLeft');press('Enter','Enter');
+    check('完全移出后按 Enter 确认清空像素与空选区',!floatingSession&&pixels()[0]===0&&selection===null);
     keymap=keymapBefore;refreshKeymapLabels();
   }finally{viewport.setPointerCapture=capture;gridSettings=oldGrid;modifiers.grid=false;cancelShapeSession();$('selection-kind').value='rect';$('selection-operation').value='replace';$('wand-tolerance').value=0;selection=null;setTool('pencil');}
 }
