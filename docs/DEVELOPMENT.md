@@ -1,5 +1,13 @@
 # 开发与验证
 
+## 2.0.22 发布准备
+
+说明：`minepix-v2.0.21` 标签因 `src/pixel-repair-client.js` 在缓存 WASM 加载处额外 `.catch()` 多引入一个微任务，导致 `tests/pixel-repair.test.js` 防抖单微任务断言失败而未对外发布；按约定保留已推送标签 `minepix-v2.0.21` 不删改不强推，以 `try/catch` 重置失败的 `wasmPromise`（提交 `c1d7477`，已在无头 Chromium 验证通过全部 4 项异步/重试/微任务断言），并升级为 `2.0.22` 重新准备发布。
+
+同步五处应用版本（`2.0.22`）、`README.md`/`README_EN.md` 与 `CHANGELOG.md` 发布说明。定向验证五处版本字段同步、固定更新公钥/频道/签名版本与 `src/assets/project-icon.ico` 未变更、`CHANGELOG.md` 的 `## 2.0.22` 章节提取、全仓库 LF / 链接 / 导入完整性检查及 Rust 后端库测试（`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`）；标签工作流负责双平台（Windows x64 / Linux x64）前后端全量回归、前端构建、签名打包与公开更新频道发布验证，发布后按公开 `deb` 校验值同步仓库中的 Arch 打包配方。
+
+本地校验结果：版本与公钥一致性、更新说明提取及仓库完整性检查通过（456 个文件、82 处链接、843 条导入、零 CRLF 及 `git diff --check` 无异常）；Rust 后端库测试 118 项全部通过。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，故未在本地运行 Node CLI 测试与前端构建，相关回归与打包由 GitHub Actions `minepix-v2.0.22` 标签工作流执行。
+
 ## 2.0.21 发布准备
 
 同步五处应用版本（`2.0.21`）、`README.md`/`README_EN.md` 与 `CHANGELOG.md` 发布说明。定向验证五处版本字段同步、固定更新公钥/频道/签名版本与 `src/assets/project-icon.ico` 未变更、`CHANGELOG.md` 的 `## 2.0.21` 章节提取、全仓库 LF / 链接 / 导入完整性检查及 Rust 后端库测试（`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`）；标签工作流负责双平台（Windows x64 / Linux x64）前后端全量回归、前端构建、签名打包与公开更新频道发布验证，发布后按公开 `deb` 校验值同步仓库中的 Arch 打包配方。
