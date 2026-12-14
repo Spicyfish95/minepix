@@ -2420,7 +2420,7 @@ function drawPreviewCanvas(){
   const error=metrics?previewRenderError(metrics.width,metrics.height):'';
   ui.limit.textContent=error;ui.limit.hidden=!error;
   ui.node.style.visibility=error?'hidden':'';
-  if(!metrics||error){ui.canvas.width=0;ui.canvas.height=0;ui.renderKey='';ui.renderDocument=null;return;}
+  if(!metrics||error){ui.canvas.width=0;ui.canvas.height=0;ui.renderKey='';ui.renderDocument=null;drawPreviewDisplay();return;}
   const {entry,tileW,tileH,cols,rows,width,height}=metrics,tileset=entry.layer.tileset,atlasCols=Math.floor(doc.width/tileW);
   const renderKey=[documentId,history.revision,boardRevision,entry.layer.id,width,height,$('grid').checked].join(':');
   if(ui.renderDocument===doc&&ui.renderKey===renderKey&&ui.canvas.width===width&&ui.canvas.height===height)return;
@@ -2442,6 +2442,27 @@ function drawPreviewCanvas(){
     ctx.strokeRect(cx*tileW+.5,cy*tileH+.5,Math.max(0,tileW-1),Math.max(0,tileH-1));
   }
   ctx.setLineDash([]);
+  drawPreviewDisplay();
+}
+
+function drawPreviewDisplay(){
+  const ui=previewUI;if(!ui?.display)return;
+  const canvas=ui.display,ownerDoc=canvas.ownerDocument,dpr=ownerDoc.defaultView.devicePixelRatio||1;
+  const cssWidth=ui.viewport.clientWidth,cssHeight=ui.viewport.clientHeight;
+  if(!cssWidth||!cssHeight){canvas.width=0;canvas.height=0;return;}
+  const width=Math.max(1,Math.round(cssWidth*dpr)),height=Math.max(1,Math.round(cssHeight*dpr));
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  canvas.style.width=cssWidth+'px';canvas.style.height=cssHeight+'px';
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,height);
+  const metrics=previewMetrics();
+  if(!metrics||!ui.limit.hidden||!ui.canvas.width||!ui.canvas.height)return;
+  const view=previewView(),ox=view.x-ui.viewport.scrollLeft,oy=view.y-ui.viewport.scrollTop;
+  const left=Math.round(ox*dpr),top=Math.round(oy*dpr);
+  const right=Math.round((ox+metrics.width*view.zoom)*dpr),bottom=Math.round((oy+metrics.height*view.zoom)*dpr);
+  if(right<=left||bottom<=top)return;
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(ui.canvas,left,top,right-left,bottom-top);
 }
 
 // 地形预览网格画在屏幕空间的覆盖层上：线宽固定 1 物理像素，视图放大后也不会被抗锯齿摊成两像素糊掉。
@@ -2453,6 +2474,7 @@ function drawPreviewGrid(){
   const cssWidth=ui.viewport.clientWidth,cssHeight=ui.viewport.clientHeight;
   const width=Math.max(1,Math.round(cssWidth*dpr)),height=Math.max(1,Math.round(cssHeight*dpr));
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  canvas.style.width=cssWidth+'px';canvas.style.height=cssHeight+'px';
   const ctx=canvas.getContext('2d');
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,width,height);
   const metrics=previewMetrics();
@@ -2460,7 +2482,7 @@ function drawPreviewGrid(){
   const view=previewView(),{tileW,tileH,cols,rows,width:boardW,height:boardH}=metrics,stepX=tileW*view.zoom,stepY=tileH*view.zoom;
   if(!(stepX>0)||!(stepY>0))return;
   const ox=view.x-ui.viewport.scrollLeft,oy=view.y-ui.viewport.scrollTop;
-  const left=ox*dpr,top=oy*dpr,right=(ox+boardW*view.zoom)*dpr,bottom=(oy+boardH*view.zoom)*dpr;
+  const left=Math.round(ox*dpr),top=Math.round(oy*dpr),right=Math.round((ox+boardW*view.zoom)*dpr),bottom=Math.round((oy+boardH*view.zoom)*dpr);
   ctx.strokeStyle=ownerDoc.defaultView.getComputedStyle(ownerDoc.documentElement).getPropertyValue('--accent-line').trim()||'#8e6c3c';
   ctx.lineWidth=1;ctx.beginPath();
   for(let x=0;x<=cols;x++){const px=Math.round(left+x*stepX*dpr)+.5;ctx.moveTo(px,top);ctx.lineTo(px,bottom);}
@@ -2470,12 +2492,13 @@ function drawPreviewGrid(){
 function placePreviewNode(){
   const ui=previewUI;if(!ui)return;
   const metrics=previewMetrics();
-  if(!metrics){drawPreviewGrid();return;}
-  if(!ui.limit.hidden){ui.node.style.width='0px';ui.node.style.height='0px';drawPreviewGrid();return;}
+  if(!metrics){drawPreviewDisplay();drawPreviewGrid();return;}
+  if(!ui.limit.hidden){ui.node.style.width='0px';ui.node.style.height='0px';drawPreviewDisplay();drawPreviewGrid();return;}
   const view=previewView();
   ui.node.style.left=view.x+'px';ui.node.style.top=view.y+'px';
   ui.node.style.width=metrics.width+'px';ui.node.style.height=metrics.height+'px';
   ui.node.style.transform='scale('+view.zoom+')';
+  drawPreviewDisplay();
   drawPreviewGrid();
 }
 function previewPoint(event){
@@ -2696,17 +2719,19 @@ function initTerrainPreview(){
  const viewport=dom.createElement('div');viewport.className='reference-viewport terrain-preview-viewport';
  const tools=dom.createElement('div');tools.className='board-canvas-tools';
  const fit=dom.createElement('button');fit.type='button';fit.className='terrain-preview-fit';fit.innerHTML=iconMarkup('fit');fit.title='适应内容';fit.setAttribute('aria-label','适应内容');fit.onclick=fitPreviewView;tools.append(fit);
+ const display=dom.createElement('canvas');display.className='terrain-preview-display';display.setAttribute('aria-hidden','true');
  const grid=dom.createElement('canvas');grid.className='terrain-preview-grid-overlay';grid.setAttribute('aria-hidden','true');
  const limit=dom.createElement('p');limit.className='terrain-preview-limit';limit.setAttribute('role','status');limit.hidden=true;
- viewport.append(previewNode);viewportWrap.append(viewport,grid,tools,limit);panel.append(bar,viewportWrap);
- previewUI.viewport=viewport;previewUI.grid=grid;previewUI.limit=limit;
+ viewport.append(previewNode);viewportWrap.append(viewport,display,grid,tools,limit);panel.append(bar,viewportWrap);
+ previewUI.display=display;previewUI.viewport=viewport;previewUI.grid=grid;previewUI.limit=limit;
  viewport.onwheel=event=>{
   event.preventDefault();event.stopPropagation();const view=previewView(),rect=viewport.getBoundingClientRect(),zoom=Math.max(.125,Math.min(16,view.zoom*(event.deltaY<0?1.25:1/1.25)));
   const x=event.clientX-rect.left+viewport.scrollLeft,y=event.clientY-rect.top+viewport.scrollTop;
   setPreviewView({zoom,x:x-(x-view.x)/view.zoom*zoom,y:y-(y-view.y)/view.zoom*zoom});
  };
  viewport.onpointerdown=event=>{if(event.button===1||space)startPreviewPan(event);};
- viewport.onscroll=drawPreviewGrid;
+ viewport.onscroll=()=>{drawPreviewDisplay();drawPreviewGrid();};
+ new ResizeObserver(()=>{drawPreviewDisplay();drawPreviewGrid();}).observe(viewport);
  dom.defaultView.addEventListener('resize',updatePreviewLayout);
 }
 function initReferenceBoard(){

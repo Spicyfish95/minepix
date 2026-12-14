@@ -484,7 +484,8 @@ footer .visual-button{margin-left:6px}
 .terrain-preview-size input{width:34px;padding:0 2px;font-size:10px}
 .terrain-preview-clear{padding:3px 8px;font-size:10px}
 .terrain-preview-layer{position:absolute;left:0;top:0;transform-origin:0 0;display:none}
-.terrain-preview-canvas{display:block;width:100%;height:100%;image-rendering:pixelated;background:transparent;cursor:crosshair;touch-action:none}
+.terrain-preview-canvas{display:block;width:100%;height:100%;image-rendering:pixelated;background:transparent;cursor:crosshair;touch-action:none;opacity:0}
+.terrain-preview-display{position:absolute;left:0;top:0;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges;display:none}
 .terrain-preview-grid-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
 .terrain-preview-limit{position:absolute;inset:48px 16px auto;margin:0;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;line-height:1.6;z-index:2}
 .terrain-preview-limit[hidden]{display:none}
@@ -512,7 +513,7 @@ body :is(#dock-layout,#floating-root) .timeline-timing-actions .timeline-duratio
 .reference-panel .reference-status{position:absolute;bottom:6px;left:6px;max-width:calc(100% - 12px);padding:3px 5px;background:var(--surface);pointer-events:none;z-index:2}
 .terrain-preview-panel{display:flex;flex-direction:column;background:var(--surface);overflow:hidden}
 .dock-panel[data-panel=terrain-preview],#floating-root>.dock-panel[data-panel=terrain-preview]{display:flex;flex-direction:column;overflow:hidden}
-.terrain-preview-panel .terrain-preview-layer,.terrain-preview-panel .terrain-preview-grid-overlay{display:block}
+.terrain-preview-panel .terrain-preview-layer,.terrain-preview-panel .terrain-preview-display,.terrain-preview-panel .terrain-preview-grid-overlay{display:block}
 .terrain-preview-panel .terrain-preview-viewport{min-width:0}
 .terrain-preview-bar{flex-wrap:wrap;gap:5px}
 

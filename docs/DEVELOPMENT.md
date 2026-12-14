@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 修复地形预览缩放模糊
+
+定向验证范围：仿照主画布 `#canvas` / `#canvas-display` 架构，为地形预览增加按物理屏幕分辨率重绘且关闭平滑采样（`imageSmoothingEnabled = false`）的显示层画布 `.terrain-preview-display`（位于 `.terrain-preview-grid-overlay` 之下），并用 `opacity: 0` 隐藏保留点击命中与逻辑像素缓存的 `.terrain-preview-canvas`，在绘制、缩放、平移、滚动及面板尺寸变化时同步重绘。计划在无头 Chromium 中创建含纯红/纯蓝锐利边界的 16×16 图集作品，实测整数与非整数倍率缩放（1×、4×、3.125×、0.5×）下无插值混色、平移跟随、右键擦除与清空生效、`putImageData` 缓存零重复写入，以及检查 LF、diff 与 `app.js` 切片测试标记。
+
+验证结果：在无头 Chromium 中创建 16×16 纯红/纯蓝锐利边界图集并完成 8 项实测全部通过（`.terrain-preview-canvas` 计算透明度为 `0`、`.terrain-preview-display` 按 `viewport.clientWidth × dpr` 显示且关闭抗锯齿；初始 1×、滚轮放大 3.8147×、滚轮缩小 0.4096× 与适应内容视图下均包含纯红与纯蓝像素且混色插值像素数为 `0`；中键平移后像素位置同步更新且保持无混色；右键擦除后显示层非透明像素清零；连续 10 次触发窗口 `resize` 导致 `putImageData` 缓存零重复写入）。已验证修改文件均为 LF、`git diff --check` 无异常及 7 个 `app.js` 切片测试检索标记完整。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，未在本地执行 Node CLI 测试；未推送远程或发布版本。
+
 ## 修复图层右键菜单闪现消失
 
 定向验证范围：将图层右键弹出菜单 `#layer-menu` 调整为 `popover="manual"` 并绑定基于当前所属文档（兼容主窗口与浮动图层窗口）的外部 `pointerdown` 与 `Escape` 关闭逻辑，避免 `contextmenu` 于 `pointerdown` 后触发、松开右键时的 `pointerup` 误触发 HTML Popover 轻关闭导致菜单闪退；同时避免每次右键对已在 `body` 中的菜单重复 `append`。计划在无头 Chromium 中通过真实 CDP 右键按下/释放时序（含存在其它自动浮层与多图层切换场景）、子菜单、内部参数交互、`Escape` 分级关闭、外部点击关闭、`[data-action]` 提交及 `app.js` 切片测试标记校验。
