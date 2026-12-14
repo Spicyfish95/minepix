@@ -130,7 +130,7 @@ test('WASM 失败后可重试恢复，Worker 空异常与传输异常均正常�
  const client=createRepairClient({
   delay:0,
   loadWasm:async()=>{if(failWasm){failWasm=false;throw new Error('首次加载失败');}return new Uint8Array();},
-  createWorker(){const w={postMessage(){queueMicrotask(()=>w.onmessage({data:{error:''}}));},terminate(){}};this.worker=w;return w;},
+  createWorker(){const w={postMessage(){queueMicrotask(()=>w.onmessage({data:{error:''}}));},terminate(){}};return w;},
   onState:s=>states.push(s),onResult:r=>results.push(r),onError:e=>errors.push(e.message)
  });
  client.request(image(),{});await new Promise(r=>setTimeout(r,20));
