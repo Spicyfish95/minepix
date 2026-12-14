@@ -30,7 +30,17 @@ export function initContextUI(){
   drawing.id='paint-options';
   popup('view-menu','视图',options,[$('grid').closest('label'),$('onion').closest('label'),action('onion-settings'),action('fit')]);
   popup('brush-menu','笔刷',drawing,[action('capture-brush'),action('brush-presets')]);
-  popup('palette-menu','颜色操作',uiQuery('.palette-panel .panel-heading>span'),[action('import-palette'),action('export-palette'),action('extract-palette')]);
+  const makePaletteCmd=(cmd,label,title)=>{const b=document.createElement('button');b.type='button';b.dataset.action=cmd;b.textContent=label;if(title)b.title=title;return b;};
+  popup('palette-menu','色板选项',uiQuery('.palette-panel .panel-heading>span'),[
+    makePaletteCmd('new-empty-palette','新建空色板','清空当前色板并重置为默认色槽'),
+    action('extract-palette'),
+    action('import-palette'),
+    action('export-palette'),
+    makePaletteCmd('palette-copy','复制选中色块','Ctrl+C 复制选中色块 HEX'),
+    makePaletteCmd('palette-cut','剪切选中色块','Ctrl+X 剪切选中色块'),
+    makePaletteCmd('palette-paste','粘贴色块','Ctrl+V 从剪贴板粘贴到选中位置'),
+    makePaletteCmd('palette-delete','删除选中色块','Delete 删除选中色块')
+  ]);
   uiQuery('.palette-file-actions').remove();
   popup('canvas-menu','画布',uiQuery('.canvas-label'),['canvas-size','crop-selection','trim-canvas','sprite-size','slices'].map(action));
   const layerHeading=uiQuery('.layer-heading>span');

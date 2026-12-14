@@ -43,8 +43,8 @@ export function initVisualWorkspace(){
   for(const child of [...node.childNodes])if(child.nodeType===Node.TEXT_NODE)child.remove();
  }
  document.querySelector('.canvas-mode').title='透明背景';
- const colorHeading=document.querySelector('.palette-panel>.panel-heading'),adjustHeading=document.querySelector('.color-adjust-heading');
- adjustHeading.prepend(...colorHeading.querySelectorAll('button'));colorHeading.remove();
+ const colorHeading=document.querySelector('.palette-panel>.panel-heading'),colorHeadingButtons=[...colorHeading.querySelectorAll('button')];
+ colorHeading.remove();
 
  const action=name=>document.querySelector(`[data-action="${name}"]`),get=id=>document.getElementById(id);
  const moveCommand=(name,parent,icon)=>{const button=action(name);compactButton(button,icon,button.getAttribute('aria-label')||button.textContent.trim()||button.title);parent.append(button);return button;};
@@ -117,13 +117,15 @@ const replaceCommand=moveCommand('replace-color',get('palette-menu'),'swap');rep
  timebar.querySelector(':scope>.right')?.remove();timebar.append(transportGroup,playbackOptions);
  // One color command row below the dock tab, followed by palette and picker.
  const colors=document.querySelector('.palette-panel'),colorActions=document.createElement('div');colorActions.className='color-action-row';
- const paletteEditor=action('palette-editor');compactButton(paletteEditor,'settings','编辑、排序和删除色板颜色');
- const paletteSize=action('palette-size');compactButton(paletteSize,'grid','色板尺寸');
- colorActions.append(get('add-color'),paletteSize,paletteEditor,get('palette-menu-trigger'),get('doc-color-mode'));colors.prepend(colorActions);
+ const [paletteEditor,paletteSort,paletteSize,paletteMenuTrigger]=colorHeadingButtons;
+ compactButton(paletteEditor,'lock','锁定 / 解锁色板编辑 (F4)');
+ compactButton(paletteSort,'palette-sort','排序与渐变');
+ compactButton(paletteSize,'grid','色板尺寸');
+ colorActions.append(paletteEditor,paletteSort,get('add-color'),paletteSize,paletteMenuTrigger,get('doc-color-mode'));colors.prepend(colorActions);
  const modeButton=get('doc-color-mode');compactButton(modeButton,'image','文档颜色模式');
  controlUpdates.push(()=>{const mode=modeButton.dataset.mode;setButtonIcon(modeButton,mode==='INDEXED 16'?'grid':mode==='GRAY 16'?'alpha':'image');modeButton.title='文档颜色模式：'+mode;modeButton.setAttribute('aria-label',modeButton.title);});
- const colorCurrent=document.querySelector('.color-current');get('color-adjustments').insertBefore(colorCurrent,document.querySelector('.color-sv'));
- const channelMode=adjustHeading.querySelector('select');cycle(channelMode,colorCurrent,{hsv:'color-hsv',rgb:'color-rgb'},'颜色通道');
+ const swapButton=action('swap-colors');if(swapButton)compactButton(swapButton,'swap','交换前背景色 (X)');
+ const colorCurrent=document.querySelector('.color-current');if(colorCurrent)get('color-adjustments').prepend(colorCurrent);
  document.querySelector('footer').insertBefore(get('doc-meta'),action('shortcuts'));document.querySelector('.document-bar').hidden=true;
  for(const button of document.querySelectorAll('[popover] button')){const text=button.textContent.trim()||button.getAttribute('aria-label')||button.title;button.classList.remove('visual-button','icon-button');button.querySelectorAll('svg').forEach(icon=>icon.remove());if(!button.textContent.trim())button.textContent=text;}
  syncVisualControls();

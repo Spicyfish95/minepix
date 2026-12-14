@@ -22,6 +22,28 @@ export function fromHsv({h,s,v,a=255}) {
   const [r,g,b]=hue<1?[c,x,0]:hue<2?[x,c,0]:hue<3?[0,c,x]:hue<4?[0,x,c]:hue<5?[x,0,c]:[c,0,x];
   return fromRgba({r:(r+m)*255,g:(g+m)*255,b:(b+m)*255,a});
 }
+export function hsl(hex) {
+  const rgb=rgba(hex),r=rgb.r/255,g=rgb.g/255,b=rgb.b/255,max=Math.max(r,g,b),min=Math.min(r,g,b),delta=max-min,l=(max+min)/2;
+  let h=0,s=0;
+  if(delta){
+    s=delta/(1-Math.abs(2*l-1));
+    if(max===r)h=((g-b)/delta)%6;
+    else if(max===g)h=(b-r)/delta+2;
+    else h=(r-g)/delta+4;
+    h=(h*60+360)%360;
+  }
+  return {h:Math.round(h),s:Math.round(s*100),l:Math.round(l*100)};
+}
+export function fromHsl({h,s,l,a=255}) {
+  const hue=((h%360)+360)%360/60,sat=Math.max(0,Math.min(100,s))/100,light=Math.max(0,Math.min(100,l))/100;
+  const c=(1-Math.abs(2*light-1))*sat,x=c*(1-Math.abs(hue%2-1)),m=light-c/2;
+  const [r,g,b]=hue<1?[c,x,0]:hue<2?[x,c,0]:hue<3?[0,c,x]:hue<4?[0,x,c]:hue<5?[x,0,c]:[c,0,x];
+  return fromRgba({r:(r+m)*255,g:(g+m)*255,b:(b+m)*255,a});
+}
+export function colorLuma(hex) {
+  const c=rgba(hex);
+  return 0.2126*c.r+0.7152*c.g+0.0722*c.b;
+}
 export function parsePalette(text) {
   let colors;
   if(text.trimStart().startsWith('GIMP Palette')){

@@ -134,7 +134,8 @@ export const ICONS = {
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
   moon:'<path d="M20 14a8 8 0 0 1-10-10A9 9 0 1 0 20 14Z"/>',
   check:'<path d="m5 12 4 4L19 6"/>',
-  chevron:'<path d="m8 10 4 4 4-4"/>'
+  chevron:'<path d="m8 10 4 4 4-4"/>',
+  'palette-sort':'<path d="M4 6h9M4 12h6M4 18h4M17 5v14m-3-3 3 3 3-3"/>'
 };
 
 export const ACTION_ICONS = {input:'settings',keymap:'settings',slices:'select',
@@ -143,7 +144,7 @@ export const ACTION_ICONS = {input:'settings',keymap:'settings',slices:'select',
   'onion-settings':'onion','slice-properties':'slice','delete-active-slice':'clear','clear-slices':'clear-all',
   'frame-fps':'fps','frame-left':'frame-shift-left','frame-right':'frame-shift-right','reverse-frames':'frames-reverse','add-tag':'tag-add','edit-tag':'tag-edit','delete-tag':'tag-delete',
   'invert-selection':'invert','reselect':'reselect','select-content':'select','transform-selection':'move',
-  'capture-brush':'select','brush-presets':'settings','replace-color':'swap','tileset-toggle':'tileset','sprite-size':'canvas','grid-settings':'grid','palette-editor':'settings','import-palette':'open','export-palette':'save','extract-palette':'eyedropper','merge-down':'merge','merge-visible':'layers','canvas-size':'canvas','crop-selection':'crop','trim-canvas':'crop',new:'new',open:'open',save:'save',export:'export',undo:'undo',redo:'redo',fit:'fit',
+  'capture-brush':'select','brush-presets':'settings','replace-color':'swap','tileset-toggle':'tileset','sprite-size':'canvas','grid-settings':'grid','palette-editor':'lock','palette-sort-menu':'palette-sort','new-empty-palette':'new','import-palette':'open','export-palette':'save','extract-palette':'eyedropper','merge-down':'merge','merge-visible':'layers','canvas-size':'canvas','crop-selection':'crop','trim-canvas':'crop',new:'new',open:'open',save:'save',export:'export',undo:'undo',redo:'redo',fit:'fit',
   copy:'copy',paste:'paste','flip-x':'flip-x','flip-y':'flip-y',clear:'clear',deselect:'deselect',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','add-layer':'plus','layer-up':'layer-up','layer-down':'layer-down',
   'duplicate-layer':'copy','delete-layer':'clear',previous:'previous',next:'next',play:'play',
@@ -169,7 +170,7 @@ export function decorateInterface(){
   uiAll('[data-action]').forEach(button=>{
     const action=button.dataset.action;
     const label=button.textContent.trim().replace(/^[＋↶↷↑↓−]+\s*/,'').replace(/\s*↗$/,'');
-    const iconOnly=['previous','next','zoom-in','zoom-out','add-layer','layer-up','layer-down','rename-layer','duplicate-layer','delete-layer','palette-editor'].includes(action)&&!button.closest('.context-popover');
+    const iconOnly=['previous','next','zoom-in','zoom-out','add-layer','layer-up','layer-down','rename-layer','duplicate-layer','delete-layer','palette-editor','palette-sort-menu'].includes(action)&&!button.closest('.context-popover');
     const key=button.querySelector('kbd')?.textContent;
     setButtonIcon(button,ACTION_ICONS[action],iconOnly?'':(label.replace(/Ctrl S$/,'').trim()||button.title));
     if(key){const kbd=document.createElement('kbd');kbd.textContent=key;button.append(kbd);}

@@ -9,7 +9,7 @@ const titles={tools:'工具',colors:'颜色',preview:'预览',layers:'图层',ti
 const CORE=['tools','colors','preview','layers','timeline'];
 // 图集栏位只在使用图集图层时出现，因此默认布局不含它；需要时由编辑器插入并在退出时移除。
 // 默认布局取用户实际使用的落位：工具在顶部，参考在左上、颜色左下，预览右上、图层右下，时间轴在底部。
-const emptyState=()=>({version:1,slots:{top:['tools'],'left-top':['reference'],'left-bottom':['colors'],'right-top':['preview'],'right-bottom':['layers'],bottom:['timeline']},active:{top:'tools','left-top':'reference','left-bottom':'colors','right-top':'preview','right-bottom':'layers',bottom:'timeline'},sizes:{left:420,right:420,top:80,bottom:285,leftSplit:.504,rightSplit:.3},collapsed:true,floating:{}});
+const emptyState=()=>({version:1,slots:{top:['tools'],'left-top':['reference'],'left-bottom':['colors'],'right-top':['preview'],'right-bottom':['layers'],bottom:['timeline']},active:{top:'tools','left-top':'reference','left-bottom':'colors','right-top':'preview','right-bottom':'layers',bottom:'timeline'},sizes:{left:420,right:420,top:80,bottom:285,leftSplit:.32,rightSplit:.3},collapsed:true,floating:{}});
 export function readLayout(){
  try{
   const state=JSON.parse(localStorage.getItem(LAYOUT_KEY));

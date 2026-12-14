@@ -139,8 +139,8 @@ export async function paletteWorkflowSmoke(samples,api){
   }finally{viewport.setPointerCapture=swapCapture;}
   check('索引前背景交换后实际笔画使用新的绿色索引',state().doc.frames[0].indices[0][0]===2&&state().doc.frames[0].cels[0][0]===0x00ff00ff);
   const deleted=createDocument(2,1,'delete-before-foreground');deleted.palette=['#00000000','#ff0000','#00ff00','#0000ff'];deleted.frames[0].cels[0]=[0xff0000ff,0x00ff00ff];convertColorMode(deleted,'indexed',{palette:'current'});replaceDocument(deleted,true);
-  $('palette').querySelector('[data-index="3"]').click();actions['palette-editor']();
-  $('palette').querySelector('[data-index="1"]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:93}));$('palette').querySelector('[data-palette-action="delete"]').click();actions['palette-editor']();
+  $('palette').querySelector('[data-index="3"]').click();
+  $('palette').querySelector('[data-index="1"]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:2,pointerId:93}));$('palette').querySelector('[data-index="1"]').dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:2,pointerId:93}));actions['palette-delete']();
   actions.undo();check('删除色槽撤销同时恢复前景蓝色槽',!!$('palette').querySelector('[data-index="3"].selected'));
   actions.redo();check('删除色槽重做同时恢复前景蓝色槽',!!$('palette').querySelector('[data-index="2"].selected'));
   const deleteCapture=viewport.setPointerCapture;viewport.setPointerCapture=()=>{};

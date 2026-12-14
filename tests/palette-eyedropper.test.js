@@ -22,13 +22,14 @@ function editor(mode='rgba'){
  vm.runInContext(section('function paletteTargetIndex(','function paletteTargetColor(')+'\n'+section('function setColor(','function setBackground(')+'\n'+section('function setPaletteColor(','function insertPaletteColor('),context);
  return context;
 }
-test('entering and leaving palette editing clears selection without changing foreground or document',()=>{
+test('locking and unlocking palette preserves selection without changing foreground or document',()=>{
  const context=editor(),before=structuredClone(context.doc),foreground=context.color;
  Object.assign(context,{paletteEditing:false,paletteDomKey:'cached',cancelPaletteDrag:()=>{},closeContextMenu:()=>{},renderPalette:()=>{},syncPaletteEditorButton:()=>{},syncPalettePanel:()=>{},message:()=>{}});
  vm.runInContext(section('function setPaletteEditing(','function togglePaletteEditor('),context);
+ context.paletteActive=1;context.paletteSelection.add(1);
  for(const value of [true,false,true]){
-  context.paletteActive=1;context.paletteSelection.add(1);context.setPaletteEditing(value);
-  assert.equal(context.paletteActive,null);assert.equal(context.paletteSelection.size,0);
+  context.setPaletteEditing(value);
+  assert.equal(context.paletteActive,1);assert.ok(context.paletteSelection.has(1));
   assert.equal(context.color,foreground);assert.deepEqual(context.doc,before);
  }
 });
@@ -67,9 +68,9 @@ for(const state of ['not editing','no active slot','active slot not selected'])t
  context.pickColor('#123456');assert.equal(context.color,'#123456');
  assert.deepEqual(context.doc,before);assert.equal(context.history.undoStack.length,0);
 });
-test('multiple selected swatches change only active slot, repeated picking adds no history',()=>{
+test('multiple selected swatches update together when unlocked, repeated picking adds no history',()=>{
  const context=editor();context.paletteSelection=new Set([1,2]);context.pickColor('#123456');context.pickColor('#123456');
- assert.equal(context.doc.palette[1],'#123456');assert.equal(context.doc.palette[2],'#00ff00');
+ assert.equal(context.doc.palette[1],'#123456');assert.equal(context.doc.palette[2],'#123456');
  assert.equal(context.history.undoStack.length,1);
 });
 test('reference picking uses same palette edit path and ignores transparent pixels',()=>{

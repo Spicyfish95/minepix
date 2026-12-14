@@ -1,5 +1,11 @@
 # 开发与验证
 
+## 色板与颜色编辑重做（对齐 Aseprite）
+
+定向验证范围：将色板区与底部选色器重做为 Aseprite ColorBar / PaletteView 工作流——常驻选区与左键前景/右键背景（取消色板右键菜单）/中键透明槽、`Ctrl+滚轮` 与档位调整色块尺寸、拖选轮廓移动/`Ctrl` 复制与尾部手柄缩放色板大小、`F4` 锁定/解锁多色块实时编辑、排序与线性/色相渐变菜单、色板聚焦 `Ctrl+C`/`X`/`V`/`Delete`/`Esc`（含行军蚁与索引重映射）、底部 `FG`/`BG` 色条含 `!` 未入库警告添加按钮、可切换 `SV 色块`/`色轮`/`色谱` 取色器及 `HSV`/`RGB`/`HSL`/`Alpha` 滑条。计划运行新增 `tests/palette-ops.test.js`、更新后的 `tests/palette-eyedropper.test.js`、既有 `tests/palette-*.test.js`、`tests/colors.test.js`、`tests/color-replace.test.js` 与 `tests/keymap.test.js`，并在无头 Chromium 中通过真实 CDP 交互完成端到端行为、中英文界面、暗/亮主题布局截图与 LF/`git diff --check` 检查。
+
+验证结果：在无头 Chromium 中逐字运行 10 个纯 JS 单元与切片测试套件全部通过，共 105/105 项（`palette-ops.test.js` 10 项、`colors.test.js` 4 项、`palette-clipboard.test.js` 5 项、`palette-outline.test.js` 9 项、`palette-library.test.js` 12 项、`palette-state.test.js` 7 项、`palette-eyedropper.test.js` 15 项、`palette-async.test.js` 10 项、`keymap.test.js` 15 项、`color-replace.test.js` 18 项）；交互式 CDP 端到端实测全部通过（左键前景/右键背景/无右键菜单/常驻轮廓、悬停并拖动选区轮廓移动与 `Ctrl` 拖拽复制、尾部手柄缩放及撤销、`F4` 锁定/解锁与多色块实时编辑、`!` 未入库一键添加、SV/色轮/色谱与 HSV/RGB/HSL 滑条、索引模式中键设透明槽与反转排序及重映射按钮、`Ctrl+C` 行军蚁/`Ctrl+X`/`Ctrl+V`/`Esc` 与线性/色相渐变、新建空色板、颜色面板独立窗口分离与关窗回泊、`Ctrl+滚轮` 缩放、英文切换及 1440×900 暗/亮双主题截图核验），并执行 `runPaletteWorkflowSmoke` 全 59 项工作流校验全部通过。本机 `/usr/bin/node` 因缺少宿主 `libsimdjson.so.37` 无法启动，未在本地执行 Node CLI 测试；未推送远程或发布版本。
+
 ## 修复地形预览缩放模糊
 
 定向验证范围：仿照主画布 `#canvas` / `#canvas-display` 架构，为地形预览增加按物理屏幕分辨率重绘且关闭平滑采样（`imageSmoothingEnabled = false`）的显示层画布 `.terrain-preview-display`（位于 `.terrain-preview-grid-overlay` 之下），并用 `opacity: 0` 隐藏保留点击命中与逻辑像素缓存的 `.terrain-preview-canvas`，在绘制、缩放、平移、滚动及面板尺寸变化时同步重绘。计划在无头 Chromium 中创建含纯红/纯蓝锐利边界的 16×16 图集作品，实测整数与非整数倍率缩放（1×、4×、3.125×、0.5×）下无插值混色、平移跟随、右键擦除与清空生效、`putImageData` 缓存零重复写入，以及检查 LF、diff 与 `app.js` 切片测试标记。
