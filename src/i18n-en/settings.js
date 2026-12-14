@@ -386,5 +386,6 @@ export default {
 "图块地形无效": "Invalid tile terrain",
 "图块邻居位无效": "Invalid tile neighbor bits",
 "图块数量超过图集容量": "Too many tiles for the tileset capacity",
-"图层没有可切分的非透明像素": "The layer has no opaque pixels to split"
+"图层没有可切分的非透明像素": "The layer has no opaque pixels to split",
+"使用剪贴板尺寸": "Use clipboard size"
 };

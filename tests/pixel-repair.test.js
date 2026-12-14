@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canRepairImage,imageMime,repairPixels,repairPalette,defaultRepairTargetSize,proportionalTargetSize,applyLayerPixelRepair} from '../src/pixel-repair.js';
+import {canRepairImage,imageMime,repairPixels,repairPalette,defaultRepairTargetSize,proportionalTargetSize,repairTargetMaxSize,applyLayerPixelRepair} from '../src/pixel-repair.js';
 import {createRepairClient} from '../src/pixel-repair-client.js';
 import {createDocument} from '../src/model.js';
 import {convertColorMode,validateColorMode} from '../src/color-modes.js';
@@ -117,12 +117,18 @@ test('默认600ms尾沿防抖只处理最后参数，阶段消息不结束任务
 });
 
 test('目标尺寸初始化及比例联动在限幅内保持原图长宽比',()=>{
+ assert.equal(repairTargetMaxSize('recover-grid'),512);
+ assert.equal(repairTargetMaxSize('convert'),null);
  assert.deepEqual(defaultRepairTargetSize(160,80),{targetWidth:64,targetHeight:32});
  assert.deepEqual(defaultRepairTargetSize(32,16),{targetWidth:32,targetHeight:16});
  assert.deepEqual(proportionalTargetSize('width',100,160,80),{targetWidth:100,targetHeight:50});
  assert.deepEqual(proportionalTargetSize('height',50,160,80),{targetWidth:100,targetHeight:50});
  assert.deepEqual(proportionalTargetSize('width',600,160,80),{targetWidth:512,targetHeight:256});
+ assert.deepEqual(proportionalTargetSize('width',600,160,80,repairTargetMaxSize('convert')),{targetWidth:600,targetHeight:300});
+ assert.deepEqual(proportionalTargetSize('height',600,160,80,null),{targetWidth:1200,targetHeight:600});
  assert.equal(proportionalTargetSize('width',0,160,80),null);
+ const scaled=repairPixels(image(),{mode:'convert',convertAlgorithm:'nearest',targetWidth:600,targetHeight:300});
+ assert.deepEqual([scaled.width,scaled.height],[600,300]);
 });
 
 test('WASM 失败后可重试恢复，Worker 空异常与传输异常均正常回调错误',async()=>{

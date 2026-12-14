@@ -11,6 +11,10 @@ import {materializeDocumentPixels} from './pixel-storage.js';
 
 export const MAX_REPAIR_TARGET_SIZE=512;
 
+export function repairTargetMaxSize(mode){
+ return mode==='recover-grid'?MAX_REPAIR_TARGET_SIZE:null;
+}
+
 export function defaultRepairTargetSize(width,height,maxDefault=64){
  const scale=Math.min(1,maxDefault/Math.max(width,height));
  return{targetWidth:Math.max(1,Math.min(MAX_REPAIR_TARGET_SIZE,Math.round(width*scale))),targetHeight:Math.max(1,Math.min(MAX_REPAIR_TARGET_SIZE,Math.round(height*scale)))};
@@ -23,8 +27,9 @@ export function proportionalTargetSize(axis,value,sourceWidth,sourceHeight,maxSi
  if(typed<1)return null;
  const w=axis==='width'?typed:(typed*sourceWidth)/sourceHeight;
  const h=axis==='width'?(typed*sourceHeight)/sourceWidth:typed;
- const scale=Math.min(1,maxSize/Math.max(w,h));
- return{targetWidth:Math.max(1,Math.min(maxSize,Math.round(w*scale))),targetHeight:Math.max(1,Math.min(maxSize,Math.round(h*scale)))};
+ const scale=maxSize?Math.min(1,maxSize/Math.max(w,h)):1;
+ const clamp=n=>Math.max(1,maxSize?Math.min(maxSize,n):n);
+ return{targetWidth:clamp(Math.round(w*scale)),targetHeight:clamp(Math.round(h*scale))};
 }
 
 export function applyLayerPixelRepair(doc,{frame,layer,result,placement='fit-canvas',applyPalette=false}){

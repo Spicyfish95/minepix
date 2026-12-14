@@ -1,7 +1,7 @@
 import {createImportPreview,previewMarkup} from './import-preview.js';
 import {createDocument,assertCapacity} from './model.js';
 import {sheetImportPlan} from './formats/sprite-sheet.js';
-import {canRepairImage,imageMime,REPAIR_DEFAULTS,REPAIR_SIZE_PRESETS,defaultRepairTargetSize,proportionalTargetSize} from './pixel-repair.js';
+import {canRepairImage,imageMime,REPAIR_DEFAULTS,REPAIR_SIZE_PRESETS,defaultRepairTargetSize,proportionalTargetSize,repairTargetMaxSize} from './pixel-repair.js';
 import {listPaletteLibrary,paletteById} from './palette-library.js';
 import {createRepairClient} from './pixel-repair-client.js';
 import {blitRaster,loadRaster,resizeRaster,showRaster} from './raster-pixels.js';
@@ -74,7 +74,13 @@ export function repairControlVisibility(settings){
 }
 
 export function syncRepairControls(form){
- const vis=repairControlVisibility(repairSettings(form)),active=(form.elements.processing?.value??'repair')==='repair';
+ const settings=repairSettings(form),vis=repairControlVisibility(settings),active=(form.elements.processing?.value??'repair')==='repair',maxSize=repairTargetMaxSize(settings.mode);
+ for(const name of ['repair.targetWidth','repair.targetHeight']){
+  const el=form.elements[name];
+  if(!el)continue;
+  if(maxSize==null)el.removeAttribute('max');
+  else el.max=String(maxSize);
+ }
  for(const control of form.querySelectorAll('#repair-advanced [name^="repair."]')){
   const key=control.name.slice(7),visible=vis[key]!==false,label=control.closest('label');
   control.disabled=!active||!visible;
@@ -178,7 +184,7 @@ function bindRepairSession({form,$,original,previewView,showError,isActive,onBef
   hasPendingTargetEdit=false;
   if(!isActive()||!edited)return false;
   const input=axis==='width'?targetWidthEl:targetHeightEl;
-  const next=proportionalTargetSize(axis,input.value,original.width,original.height);
+  const next=proportionalTargetSize(axis,input.value,original.width,original.height,repairTargetMaxSize(form.elements['repair.mode']?.value));
   if(!next){showInvalid();return false;}
   targetWidthEl.value=String(next.targetWidth);targetHeightEl.value=String(next.targetHeight);
   syncCommittedTarget();
@@ -202,6 +208,12 @@ function bindRepairSession({form,$,original,previewView,showError,isActive,onBef
  const handleRepairControl=(target,deduplicate)=>{
   if(!target.name?.startsWith('repair.')||!isActive())return false;
   if(target===targetWidthEl||target===targetHeightEl)return true;
+  const maxSize=target.name==='repair.mode'?repairTargetMaxSize(target.value):null;
+  if(maxSize!=null&&(+targetWidthEl.value>maxSize||+targetHeightEl.value>maxSize)){
+   const axis=+targetWidthEl.value>=+targetHeightEl.value?'width':'height';
+   const clamped=proportionalTargetSize(axis,axis==='width'?targetWidthEl.value:targetHeightEl.value,original.width,original.height,maxSize);
+   if(clamped){targetWidthEl.value=String(clamped.targetWidth);targetHeightEl.value=String(clamped.targetHeight);syncCommittedTarget();}
+  }
   request({deduplicate});
   return true;
  };

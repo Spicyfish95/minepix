@@ -1165,8 +1165,10 @@ function initPaletteSortMenu(){
  });
 }
 async function colorModeDialog(){const values=await modal('颜色模式与量化','<label>模式<select name="mode"><option value="rgba">RGBA</option><option value="indexed">16位索引色</option><option value="grayscale">灰度 + Alpha</option></select></label><label>索引色板<select name="palette"><option value="adaptive">从全部帧自适应生成</option><option value="current">使用当前色板</option></select></label><label>最多色数（含透明槽）<input name="colors" type="number" min="2" max="65536" value="256" required></label><label>4×4有序抖动<input name="dither" type="checkbox"></label><p>影响全部帧和像素图层，参考图保持原色。索引模式使用真实调色板索引，绘画 / 合并按色板映射；透明槽保留。重复颜色槽可独立改色。模式转换可撤销；灰度使用亮度加权并保留Alpha。</p>',form=>{form.elements.mode.value=modeOf(doc);const update=()=>{for(const key of ['palette','colors','dither'])form.elements[key].disabled=form.elements.mode.value!=='indexed';};form.elements.mode.onchange=update;update();});if(!values)return;mutate(()=>{convertColorMode(doc,values.mode,{palette:values.palette,colors:+values.colors||256,dither:$('modal-form').elements.dither.checked});if(values.mode==='indexed')colorIndex=createMapper(doc,doc.layers[li])(colorValue(color)).index;},'已转换颜色模式',{colorsReady:true});renderColors();}
+function savedApplicationDefaults(){return{...DEFAULT_APPLICATION,...JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}')};}
+function createDefaultDocument(name){const defaults=savedApplicationDefaults(),next=createDocument(defaults.width,defaults.height,name);next.frames[0].duration=defaults.duration;next.canvasBackground=validateCanvasBackground(defaults.canvasBackground||DEFAULT_CANVAS_BACKGROUND);return next;}
 function loadPaletteColors(colors,name){
- if(!documentTabs.items.length){const next=createDocument();next.palette=colors;replaceDocument(next,false,null,crypto.randomUUID(),true,{id:'',importName:name,remap:null});return;}
+ if(!documentTabs.items.length){const next=createDefaultDocument();next.palette=colors;replaceDocument(next,false,null,crypto.randomUUID(),true,{id:'',importName:name,remap:null});return;}
  mutate(()=>{paletteLibraryId='';paletteImportName=name;editIndexedPalette(doc,colors);renderPaletteLibrary();},'已导入色板',{colorsReady:true});
 }
 async function importPalette(){
@@ -2332,7 +2334,7 @@ async function recentDialog(){
  });
  if(values&&entries.length){const file=await window.desktop.openRecent(entries[+values.index].path,true);await importFile(file,true);}
 }
-async function newDocument(){const defaults={...DEFAULT_APPLICATION,...JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}'),...(clipboard?{width:clipboard.w,height:clipboard.h}:{})};const values=await modal('新建像素项目','<label>项目名称 <input type="text" name="name" value="未命名" maxlength="100" required></label><label>宽度 <input type="number" name="width" value="'+defaults.width+'" min="1" required></label><label>高度 <input type="number" name="height" value="'+defaults.height+'" min="1" required></label><p>宽高需为正整数；可用尺寸取决于内存与图像格式。</p>');if(values){const next=createDocument(+values.width,+values.height,values.name);next.palette=palettePreset().colors;next.frames[0].duration=defaults.duration;next.canvasBackground=validateCanvasBackground(defaults.canvasBackground||DEFAULT_CANVAS_BACKGROUND);replaceDocument(next,false,null,crypto.randomUUID(),true);}}
+async function newDocument(){const defaults={...DEFAULT_APPLICATION,...JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}')};const clipHint=clipboard?`<button type="button" id="use-clipboard-size"><span>使用剪贴板尺寸</span> (${clipboard.w} × ${clipboard.h})</button>`:'';const values=await modal('新建像素项目','<label>项目名称 <input type="text" name="name" value="未命名" maxlength="100" required></label><label>宽度 <input type="number" name="width" value="'+defaults.width+'" min="1" required></label><label>高度 <input type="number" name="height" value="'+defaults.height+'" min="1" required></label>'+clipHint+'<p>宽高需为正整数；可用尺寸取决于内存与图像格式。</p>',form=>{const btn=form.querySelector('#use-clipboard-size');if(btn)btn.onclick=()=>{form.elements.width.value=String(clipboard.w);form.elements.height.value=String(clipboard.h);};});if(values){const next=createDocument(+values.width,+values.height,values.name);next.palette=palettePreset().colors;next.frames[0].duration=defaults.duration;next.canvasBackground=validateCanvasBackground(defaults.canvasBackground||DEFAULT_CANVAS_BACKGROUND);replaceDocument(next,false,null,crypto.randomUUID(),true);}}
 function replaceDocument(value,isSaved=true,nextPath=null,id=crypto.randomUUID(),newTab=false,paletteUI=null,nextImageVersion=null,nextPngRequiresCopy=false){
   activeSliceId=null;lastStrokePoint=null;
   if(textSession)cancelTextSession();
@@ -2898,7 +2900,7 @@ async function addBoardImage(base64,name,mime,targetId=documentId,path=null){
 function referenceImportTarget(){return documentTabs.items.length?documentId:null;}
 function ensureReferenceDocument(targetId){
   if(targetId!==null)return targetId;
-  replaceDocument(createDocument(DEFAULT_APPLICATION.width,DEFAULT_APPLICATION.height),false,null,crypto.randomUUID(),true);
+  replaceDocument(createDefaultDocument(),false,null,crypto.randomUUID(),true);
   return documentId;
 }
 async function importBoardImages(files,targetId){

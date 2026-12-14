@@ -1,5 +1,22 @@
 # 开发与验证
 
+## 修复新建默认宽高与像素化尺寸上限
+
+### 定向验证范围
+- **单元测试（`tests/new-document.test.js`、`tests/pixel-repair.test.js`）**：验证设置中的默认新建宽高在存在剪贴板像素数据时不被静默覆盖，且可通过对话按钮显式采用剪贴板尺寸；验证 `recover-grid`（像素修复）保留 `512px` 上限、`convert`（像素化）解除 `512px` 上限及模式切换回缩。
+- **真实浏览器端到端（无头 Chromium CDP）**：验证应用内修改设置默认宽高、复制画布后新建文档、空文档恢复（导入色板/参考图）、图片导入像素化输入 `1000px` 宽度并应用、切回像素修复回落到 `512px`，以及英文界面下新增按钮文案无中文残留。
+### 已知环境限制
+- **Node CLI 未直接执行**：宿主机 `/usr/bin/node` 缺少 `libsimdjson.so.37` 无法直接运行 `node --test`，本次改为在无头 Chromium ES 模块环境中执行原样 `tests/*.test.js` 文件。
+
+### 变更与验证结果
+- **变更要点**：
+  - `src/app.js` 与 `src/i18n-en/settings.js`：`newDocument()` 始终读取设置里的默认宽高（不再被剪贴板像素尺寸静默覆盖），剪贴板有内容时渲染显式“使用剪贴板尺寸 / Use clipboard size”按钮；空项目导入色板（`loadPaletteColors`）与粘贴参考图建档（`ensureReferenceDocument`）改为通过 `createDefaultDocument()` 读取已保存设置。
+  - `src/pixel-repair.js` 与 `src/image-import.js`：新增 `repairTargetMaxSize(mode)`，`recover-grid`（像素修复）保留 `512px` 上限，`convert`（像素化）解除 `512px` 上限，并在 `convert` 切回 `recover-grid` 时按比例回缩超出 `512px` 的尺寸与表单 `max` 校验属性。
+- **定向验证通过**：
+  - 单元测试（无头 Chromium 执行原样测试文件）：`tests/new-document.test.js` **7/7 通过**，`tests/pixel-repair.test.js` **14/14 通过**（合计 **21/21 通过**）。
+  - 真实 UI / WASM Worker 端到端（Chromium CDP）：**15/15 检查全部通过**（覆盖设置默认 `128×64` 不被 `10×10` 剪贴板覆盖、点击 `#use-clipboard-size` 填入、英文界面无中文残留、空文档恢复 `128×64`、`recover-grid` `1000px` 限幅回 `512×256`、`convert` 解除 `max` 并实际输出 `1000×500`、切回 `recover-grid` 按比例回缩到 `512×256`）。
+- **未运行项**：宿主机 `node --test` CLI（见上方已知环境限制）。
+
 ## 色板与颜色编辑重做（对齐 Aseprite）
 
 定向验证范围：将色板区与底部选色器重做为 Aseprite ColorBar / PaletteView 工作流——常驻选区与左键前景/右键背景（取消色板右键菜单）/中键透明槽、`Ctrl+滚轮` 与档位调整色块尺寸、拖选轮廓移动/`Ctrl` 复制与尾部手柄缩放色板大小、`F4` 锁定/解锁多色块实时编辑、排序与线性/色相渐变菜单、色板聚焦 `Ctrl+C`/`X`/`V`/`Delete`/`Esc`（含行军蚁与索引重映射）、底部 `FG`/`BG` 色条含 `!` 未入库警告添加按钮、可切换 `SV 色块`/`色轮`/`色谱` 取色器及 `HSV`/`RGB`/`HSL`/`Alpha` 滑条。计划运行新增 `tests/palette-ops.test.js`、更新后的 `tests/palette-eyedropper.test.js`、既有 `tests/palette-*.test.js`、`tests/colors.test.js`、`tests/color-replace.test.js` 与 `tests/keymap.test.js`，并在无头 Chromium 中通过真实 CDP 交互完成端到端行为、中英文界面、暗/亮主题布局截图与 LF/`git diff --check` 检查。
